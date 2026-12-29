@@ -36,9 +36,22 @@ if (!defined('CLE_SECRETE')) {
 }
 
 const LICENSE_FORMULAS = [
-    'M1' => ['label' => 'Mensuel (30 jours)',     'days' => 30,  'price_fcfa' => 3500],
-    'M3' => ['label' => 'Trimestriel (90 jours)', 'days' => 90,  'price_fcfa' => 10000],
-    'A1' => ['label' => 'Annuel (365 jours)',     'days' => 365, 'price_fcfa' => 35000],
+    'P1' => [
+        'label'         => 'Pro Offline — 1 an (1 appareil, tout illimité hors-ligne + 2 transferts/an)',
+        'days'          => 365,
+        'price_fcfa'    => 10000,
+        'plan'          => 'pro',
+        'max_devices'   => 1,
+        'max_transfers' => 2,
+    ],
+    'X1' => [
+        'label'         => 'Full Cloud — 1 an (5 appareils, Synchro Cloud + support prioritaire)',
+        'days'          => 365,
+        'price_fcfa'    => 25000,
+        'plan'          => 'atelier_plus',
+        'max_devices'   => 5,
+        'max_transfers' => 5,
+    ],
 ];
 
 const PAYMENT_METHODS = ['Orange Money', 'Moov Money', 'Espèces'];

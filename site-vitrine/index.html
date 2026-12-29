@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AtelierPro — Gestion d'atelier de couture hors-ligne</title>
+  <meta name="description" content="Gérez clients, mensurations, commandes, essayages, stock mercerie, finances et équipe depuis votre téléphone Android, même sans connexion internet.">
+  <meta property="og:title" content="AtelierPro — Gestion d'atelier de couture hors-ligne">
+  <meta property="og:description" content="Application Android Offline-First pour ateliers de couture. Version gratuite à vie, licences annuelles dès 10 000 FCFA sur WhatsApp.">
+  <meta property="og:type" content="website">
+  <style>
+    :root {
+      --bg: #faf8f5;
+      --surface: #ffffff;
+      --ink: #16161a;
+      --muted: #5c5c66;
+      --line: #e7e2da;
+      --accent: #312e81;
+      --accent-dark: #232063;
+      --accent-soft: #eef2ff;
+      --warm: #b45309;
+      --whatsapp: #15803d;
+      --whatsapp-dark: #166534;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    .container {
+      width: min(1120px, 100% - 2rem);
+      margin-inline: auto;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 248, 245, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 68px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: var(--ink); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.35rem;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-dark); }
+    .btn-whatsapp {
+      background: var(--whatsapp);
+      color: #fff;
+    }
+    .btn-whatsapp:hover { background: var(--whatsapp-dark); }
+    .btn-outline {
+      background: var(--surface);
+      border-color: var(--line);
+      color: var(--ink);
+    }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-sm {
+      padding: 0.55rem 0.95rem;
+      font-size: 0.88rem;
+      border-radius: 10px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 4.5rem 0 3.5rem;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 3rem;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-block;
+      color: var(--warm);
+      font-weight: 700;
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 0.9rem;
+    }
+    h1 {
+      margin: 0 0 1.1rem;
+      font-size: clamp(2.1rem, 4.4vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+    .hero p {
+      margin: 0 0 1.9rem;
+      font-size: 1.1rem;
+      color: var(--muted);
+      max-width: 54ch;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.85rem;
+      margin-bottom: 1.5rem;
+    }
+    .hero-note {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    /* Preview card */
+    .mockup {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 1.5rem;
+      box-shadow: 0 18px 45px rgba(22, 22, 26, 0.06);
+    }
+    .mockup-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 1rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .mockup-title { font-weight: 700; font-size: 1rem; }
+    .mockup-sub { font-size: 0.82rem; color: var(--muted); }
+    .status-dot {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--whatsapp);
+      background: #dcfce7;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .kpi {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 0.85rem 1rem;
+    }
+    .kpi strong {
+      display: block;
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+      color: var(--accent);
+    }
+    .kpi span {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .order-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.7rem 0;
+      border-top: 1px solid var(--line);
+      font-size: 0.9rem;
+    }
+    .order-item small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+    .stage {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.2rem 0.6rem;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .stage.ready {
+      background: #dcfce7;
+      color: var(--whatsapp);
+    }
+
+    /* Sections */
+    section {
+      padding: 4rem 0;
+    }
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 2.5rem;
+    }
+    .section-head h2 {
+      margin: 0 0 0.6rem;
+      font-size: clamp(1.65rem, 3vw, 2.3rem);
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+    }
+    .card h3 {
+      margin: 0 0 0.45rem;
+      font-size: 1.08rem;
+      letter-spacing: -0.01em;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+    .card-num {
+      display: inline-grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 800;
+      font-size: 0.9rem;
+      margin-bottom: 0.9rem;
+    }
+
+    /* Pricing */
+    .pricing-section {
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .price-card {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+    .price-card.featured {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .price-card.featured .price-sub,
+    .price-card.featured li { color: rgba(255, 255, 255, 0.86); }
+    .price-name {
+      font-weight: 700;
+      font-size: 1.05rem;
+      margin: 0 0 0.25rem;
+    }
+    .price-sub {
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin: 0 0 1rem;
+    }
+    .price-amount {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 1rem;
+    }
+    .price-card ul {
+      margin: 0;
+      padding-left: 1.15rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+      display: grid;
+      gap: 0.45rem;
+    }
+    .price-card.featured .btn-primary {
+      background: #fff;
+      color: var(--accent);
+    }
+    .price-card.featured .btn-primary:hover {
+      background: #eef2ff;
+    }
+    .payment-note {
+      margin-top: 1.5rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    /* Footer */
+    footer {
+      padding: 2.5rem 0 3rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--line);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+    }
+    .footer-links a { text-decoration: none; }
+    .footer-links a:hover { color: var(--accent); text-decoration: underline; }
+
+    @media (max-width: 900px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding: 3rem 0 2.5rem;
+      }
+      .grid-3 {
+        grid-template-columns: 1fr;
+      }
+      .nav-links a:not(.btn) {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <span class="brand-mark">AP</span>
+        <span>AtelierPro</span>
+      </a>
+      <nav class="nav-links" aria-label="Navigation principale">
+        <a href="#fonctionnalites">Fonctionnalités</a>
+        <a href="#tarifs">Tarifs</a>
+        <a href="privacy.html">Confidentialité</a>
+        <a class="btn btn-primary btn-sm" href="https://wa.me/22365972000?text=Bonjour%2C%20je%20souhaite%20activer%20ou%20essayer%20AtelierPro." target="_blank" rel="noopener noreferrer">
+          Contact WhatsApp
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="container hero">
+      <div>
+        <span class="eyebrow">Application Android pour ateliers de couture</span>
+        <h1>Pilotez tout votre atelier, même sans internet.</h1>
+        <p>
+          AtelierPro centralise vos clients, mensurations, commandes, dates d’essayage, stocks de mercerie, dépenses et équipe sur smartphone et tablette. Vos données restent enregistrées sur votre appareil avec synchronisation Cloud optionnelle.
+        </p>
+        <div class="hero-actions">
+          <!-- Remplacez href="#" par le lien réel Google Play dès publication -->
+          <a class="btn btn-primary" href="#tarifs">
+            Version gratuite (Google Play)
+          </a>
+          <a class="btn btn-whatsapp" href="https://wa.me/22365972000?text=Bonjour%2C%20je%20souhaite%20obtenir%20AtelierPro." target="_blank" rel="noopener noreferrer">
+            Activer sur WhatsApp
+          </a>
+        </div>
+        <div class="hero-note">
+          Android 8.0+ (téléphone et tablette) · Paiement Orange Money, Moov Money ou Espèces · Support : <a href="mailto:crfd.mali@gmail.com">crfd.mali@gmail.com</a>
+        </div>
+      </div>
+
+      <aside class="mockup" aria-label="Aperçu du tableau de bord AtelierPro">
+        <div class="mockup-head">
+          <div>
+            <div class="mockup-title">Agenda de l'atelier</div>
+            <div class="mockup-sub">Mode hors-ligne actif</div>
+          </div>
+          <span class="status-dot">Prêt</span>
+        </div>
+        <div class="kpi-row">
+          <div class="kpi">
+            <strong>18</strong>
+            <span>Commandes en cours</span>
+          </div>
+          <div class="kpi">
+            <strong>3</strong>
+            <span>Livraisons sous 48 h</span>
+          </div>
+        </div>
+        <div class="order-item">
+          <div>
+            <strong>Aminata Traoré</strong>
+            <small>Bazin brodé · Essayage demain</small>
+          </div>
+          <span class="stage">Essayage</span>
+        </div>
+        <div class="order-item">
+          <div>
+            <strong>Moussa Diallo</strong>
+            <small>Boubou 3 pièces · Solde 25 000 FCFA</small>
+          </div>
+          <span class="stage ready">Prêt</span>
+        </div>
+        <div class="order-item">
+          <div>
+            <strong>Stock fil doré</strong>
+            <small>Seuil d'alerte atteint (4 bobines)</small>
+          </div>
+          <span class="stage">Stock</span>
+        </div>
+      </aside>
+    </section>
+
+    <section id="fonctionnalites" class="container">
+      <div class="section-head">
+        <h2>Pensé pour le rythme réel des couturiers</h2>
+        <p>Tout ce qu'il faut pour éviter les retards, les mesures perdues et les oublis d'avances.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <div class="card-num">1</div>
+          <h3>Clients &amp; mensurations</h3>
+          <p>Fiche client complète avec historique des commandes et mesures réutilisables en un geste.</p>
+        </article>
+        <article class="card">
+          <div class="card-num">2</div>
+          <h3>Commandes &amp; agenda</h3>
+          <p>Suivi clair des étapes (En attente, Coupe, Couture, Essayage, Prêt, Livré), photos de tissus et alertes de retard.</p>
+        </article>
+        <article class="card">
+          <div class="card-num">3</div>
+          <h3>Modèles &amp; mercerie</h3>
+          <p>Catalogue de modèles, gabarits de mesures, recettes de fournitures et alerte automatique de stock bas.</p>
+        </article>
+        <article class="card">
+          <div class="card-num">4</div>
+          <h3>Finances &amp; équipe</h3>
+          <p>Avances, soldes restants, dépenses avec justificatif photo et suivi des tailleurs protégés par code PIN ou biométrie.</p>
+        </article>
+        <article class="card">
+          <div class="card-num">5</div>
+          <h3>Reçus PDF &amp; WhatsApp</h3>
+          <p>Génération instantanée de reçus et fiches de coupe partageables directement avec vos clients ou ouvriers.</p>
+        </article>
+        <article class="card">
+          <div class="card-num">6</div>
+          <h3>Hors-ligne &amp; multi-appareils</h3>
+          <p>Travaillez sans réseau, exportez vos sauvegardes ZIP/CSV et synchronisez téléphone + tablette lorsque internet revient.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="tarifs" class="pricing-section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Installez gratuitement, évoluez quand votre atelier grandit</h2>
+          <p>Commencez sans payer sur Android, puis activez la formule annuelle adaptée à vos besoins.</p>
+        </div>
+        <div class="grid-3">
+          <article class="price-card">
+            <div>
+              <h3 class="price-name">Gratuit</h3>
+              <p class="price-sub">À vie · 1 appareil hors-ligne</p>
+              <div class="price-amount">0 FCFA<span style="font-size:0.95rem;font-weight:500;color:var(--muted);"> / à vie</span></div>
+              <ul>
+                <li>1 téléphone Android (100 % hors-ligne, sans Cloud)</li>
+                <li>Jusqu’à 15 clients et 10 commandes actives</li>
+                <li>Reçus PDF avec mention <em>AtelierPro</em></li>
+                <li>Pas de mercerie / finances RH ni transfert de licence</li>
+              </ul>
+            </div>
+            <a class="btn btn-outline" href="#fonctionnalites">
+              Découvrir la version gratuite
+            </a>
+          </article>
+
+          <article class="price-card featured">
+            <div>
+              <h3 class="price-name">Pro Offline (P1) — Recommandé</h3>
+              <p class="price-sub">1 appareil hors-ligne · Tout illimité</p>
+              <div class="price-amount">10 000 FCFA<span style="font-size:0.95rem;font-weight:500;opacity:0.85;"> / an</span></div>
+              <ul>
+                <li>1 appareil Android, 100 % hors-ligne (sans Cloud)</li>
+                <li>Clients, commandes, modèles &amp; mercerie illimités</li>
+                <li>Finances, équipe (PIN / biométrie), PDF pro &amp; export ZIP/CSV</li>
+                <li><strong>2 régénérations / transferts de licence par an</strong> en cas de perte de téléphone*</li>
+              </ul>
+            </div>
+            <a class="btn btn-primary" href="https://wa.me/22365972000?text=Bonjour%2C%20je%20souhaite%20activer%20la%20formule%20Pro%20Offline%20P1%20(10%20000%20FCFA%2Fan)%20pour%20AtelierPro." target="_blank" rel="noopener noreferrer">
+              Choisir Pro Offline
+            </a>
+          </article>
+
+          <article class="price-card">
+            <div>
+              <h3 class="price-name">Full Cloud (X1)</h3>
+              <p class="price-sub">Jusqu’à 5 appareils · Synchro Cloud</p>
+              <div class="price-amount">25 000 FCFA<span style="font-size:0.95rem;font-weight:500;color:var(--muted);"> / an</span></div>
+              <ul>
+                <li>Tout Pro Offline, jusqu’à 5 appareils (téléphone + tablette)</li>
+                <li>Synchronisation Cloud automatique (données &amp; photos protégées)</li>
+                <li>Exports comptables complets (.csv / .zip)</li>
+                <li>Support WhatsApp prioritaire &amp; transferts inclus (5/an)</li>
+              </ul>
+            </div>
+            <a class="btn btn-primary" href="https://wa.me/22365972000?text=Bonjour%2C%20je%20souhaite%20activer%20la%20formule%20Full%20Cloud%20X1%20(25%20000%20FCFA%2Fan)%20pour%20AtelierPro." target="_blank" rel="noopener noreferrer">
+              Choisir Full Cloud
+            </a>
+          </article>
+        </div>
+        <p class="payment-note">
+          Modes de paiement acceptés : <strong>Orange Money</strong>, <strong>Moov Money</strong> et <strong>Espèces</strong>. Après règlement, vous recevez votre code d’activation annuel unique sur WhatsApp à saisir dans le menu <em>Abonnement</em> de l’application.<br>
+          <small>* Sur Pro Offline (sans Cloud), pensez à conserver vos sauvegardes manuelles (.zip) pour restaurer vos anciennes données sur un nouveau téléphone.</small>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2026 AtelierPro — CRFD Mali. Tous droits réservés.</div>
+      <div class="footer-links">
+        <a href="privacy.html">Politique de confidentialité</a>
+        <a href="mailto:crfd.mali@gmail.com">crfd.mali@gmail.com</a>
+        <a href="https://wa.me/22365972000" target="_blank" rel="noopener noreferrer">WhatsApp +223 65 97 20 00</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -212,7 +212,7 @@ data class WorkshopSettingsEntity(
 data class LicenseStateEntity(
     @PrimaryKey val id: Int = 1,
     val workshopCode: String,
-    val planType: String = "trial", // trial, pro
+    val planType: String = "free", // free, pro, atelier_plus
     val expirationDate: String, // YYYY-MM-DD
     val lastKnownEpochMs: Long,
     val lastKnownIso: String,
@@ -223,7 +223,7 @@ data class LicenseStateEntity(
 @Entity(tableName = "codes_utilises")
 data class UsedActivationCodeEntity(
     @PrimaryKey val code: String,
-    val durationCode: String, // M1 (30j), A1 (365j)
+    val durationCode: String, // P1, X1 (365j)
     val daysAdded: Int,
     val usedAt: String,
     val isSynced: Int = 0

@@ -24,6 +24,7 @@ interface ClientsViewProps {
   onSaveClient: (client: Client) => void;
   onDeleteClient: (clientId: string) => void;
   onOpenOrder: (orderId: string) => void;
+  onCreateOrderForClient: (clientId: string) => void;
 }
 
 export const ClientsView: React.FC<ClientsViewProps> = ({
@@ -31,6 +32,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onSaveClient,
   onDeleteClient,
   onOpenOrder,
+  onCreateOrderForClient,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(
@@ -231,14 +233,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onCreateOrderForClient(activeClient.id)}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#1E3A5F] text-white text-xs font-semibold hover:bg-[#162C49] inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Nouvelle commande</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEditModal(activeClient)}
-                    className="min-h-[44px] px-3.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-800 hover:bg-stone-50 inline-flex items-center gap-1.5"
+                    className="min-h-[44px] px-3.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-800 hover:bg-stone-50 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Edit3 className="h-4 w-4" />
-                    <span>Modifier / Mesures</span>
+                    <span>Modifier</span>
                   </button>
                   {confirmDeleteId === activeClient.id ? (
                     <button

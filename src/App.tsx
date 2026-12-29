@@ -38,11 +38,14 @@ import { InventoryView } from './components/InventoryView';
 import { FinanceView } from './components/FinanceView';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ClockTamperView, SubscriptionView } from './components/SubscriptionView';
+import { WorkshopProfileSheet } from './components/WorkshopProfileSheet';
 import {
   activateLicenseCode,
   checkAndAdvanceClock,
   createInitialLicenseState,
   evaluateLicense,
+  FREE_MAX_ACTIVE_ORDERS,
+  FREE_MAX_CLIENTS,
 } from './utils/license';
 
 type MainTab =
@@ -62,7 +65,10 @@ export default function App() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [orderFormOpen, setOrderFormOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [orderFormClientId, setOrderFormClientId] = useState<string | null>(null);
+  const [orderFilterPreset, setOrderFilterPreset] = useState<string>('actives');
   const [financeUnlocked, setFinanceUnlocked] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [clockTampered, setClockTampered] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -149,6 +155,22 @@ export default function App() {
 
   // Order handlers (including automatic haberdashery deduction on Coupe!)
   const handleSaveOrder = (order: Order, updatedClientMeasurements?: Record<string, number>) => {
+    const isExistingOrder = db.orders.some((o) => o.id === order.id);
+    if (
+      !isExistingOrder &&
+      evaluatedLicense.status === 'Gratuit' &&
+      order.status !== 'Livré'
+    ) {
+      const activeCount = db.orders.filter((o) => o.status !== 'Livré').length;
+      if (activeCount >= FREE_MAX_ACTIVE_ORDERS) {
+        showToast(
+          `Limite atteinte (${FREE_MAX_ACTIVE_ORDERS} commandes actives en Gratuit). Passez à Pro Offline (10 000 FCFA/an) ou Full Cloud (25 000 FCFA/an).`
+        );
+        setActiveTab('abonnement');
+        return;
+      }
+    }
+
     const todayISO = new Date().toISOString().split('T')[0];
     commitDb((prev) => {
       const exists = prev.orders.some((o) => o.id === order.id);
@@ -292,6 +314,19 @@ export default function App() {
 
   // Clients
   const handleSaveClient = (client: Client) => {
+    const isExistingClient = db.clients.some((c) => c.id === client.id);
+    if (
+      !isExistingClient &&
+      evaluatedLicense.status === 'Gratuit' &&
+      db.clients.length >= FREE_MAX_CLIENTS
+    ) {
+      showToast(
+        `Limite atteinte (${FREE_MAX_CLIENTS} clients en Gratuit). Passez à Pro Offline (10 000 FCFA/an) ou Full Cloud (25 000 FCFA/an).`
+      );
+      setActiveTab('abonnement');
+      return;
+    }
+
     commitDb((prev) => {
       const exists = prev.clients.some((c) => c.id === client.id);
       return {
@@ -431,26 +466,26 @@ export default function App() {
     activeTab === 'abonnement';
 
   const desktopNavItems: { id: MainTab; label: string; icon: React.ReactNode; locked?: boolean }[] = [
-    { id: 'accueil', label: 'Accueil & Agenda', icon: <CalendarDays className="h-4 w-4" /> },
+    { id: 'accueil', label: 'Agenda', icon: <CalendarDays className="h-4 w-4" /> },
     { id: 'commandes', label: 'Commandes', icon: <ClipboardList className="h-4 w-4" /> },
     { id: 'catalogue', label: 'Modèles', icon: <BookOpen className="h-4 w-4" /> },
-    { id: 'clients', label: 'Clients & Mesures', icon: <Users className="h-4 w-4" /> },
-    { id: 'mercerie', label: 'Mercerie & Stocks', icon: <Package className="h-4 w-4" /> },
+    { id: 'clients', label: 'Clients', icon: <Users className="h-4 w-4" /> },
+    { id: 'mercerie', label: 'Mercerie', icon: <Package className="h-4 w-4" /> },
     {
       id: 'equipe',
-      label: 'Équipe (RH)',
+      label: 'Équipe',
       icon: <Users className="h-4 w-4" />,
       locked: db.settings.pinEnabled && !financeUnlocked,
     },
     {
       id: 'finances',
-      label: 'Finances & Rentabilité',
+      label: 'Finances',
       icon: <Wallet className="h-4 w-4" />,
       locked: db.settings.pinEnabled && !financeUnlocked,
     },
     {
       id: 'sauvegarde',
-      label: 'Sauvegarde & PIN',
+      label: 'Sauvegarde',
       icon: <ShieldCheck className="h-4 w-4" />,
       locked: db.settings.pinEnabled && !financeUnlocked,
     },
@@ -462,23 +497,36 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-stone-900 flex flex-col lg:flex-row">
+    <div className="h-dvh overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible bg-[#FAF9F6] text-stone-900 flex flex-col lg:flex-row">
       {/* DESKTOP / TABLET LANDSCAPE SIDEBAR RAIL */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-stone-200 bg-white z-30">
-        <div className="px-5 py-5 border-b border-stone-200">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center shrink-0">
-              <Scissors className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <span className="font-display text-lg font-bold text-stone-900 block leading-tight">
-                AtelierPro
-              </span>
-              <span className="text-[11px] text-stone-500 truncate block">
+        <div className="px-4 py-4 border-b border-stone-200">
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            title="Modifier le profil de l’atelier (nom, logo, contact)"
+            className="w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-stone-100 transition-colors text-left"
+          >
+            {db.settings.workshopLogoUrl ? (
+              <img
+                src={db.settings.workshopLogoUrl}
+                alt={db.settings.workshopName}
+                className="h-9 w-9 rounded-xl object-cover border border-stone-200 shrink-0"
+              />
+            ) : (
+              <div className="h-9 w-9 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center shrink-0">
+                <Scissors className="h-5 w-5" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <span className="font-display text-base font-bold text-stone-900 block leading-tight truncate">
                 {db.settings.workshopName}
               </span>
+              <span className="text-[11px] text-stone-500 truncate block">
+                {db.settings.ownerName ? `${db.settings.ownerName} · Profil` : 'Modifier mon atelier'}
+              </span>
             </div>
-          </div>
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -512,23 +560,32 @@ export default function App() {
               setEditingOrder(null);
               setOrderFormOpen(true);
             }}
-            className="w-full min-h-[46px] rounded-xl bg-stone-900 text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-stone-800"
+            className="w-full min-h-[46px] rounded-xl bg-[#1E3A5F] text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#162C49]"
           >
             <Plus className="h-4 w-4" />
-            <span>Prise de commande</span>
+            <span>Nouvelle commande</span>
           </button>
         </div>
       </aside>
 
-      {/* MOBILE / TABLET PORTRAIT TOP BAR (Compact 54px) */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-stone-200 px-4 flex items-center justify-between gap-4">
+      {/* MOBILE / TABLET PORTRAIT TOP BAR (Compact 52px, always pinned) */}
+      <header className="lg:hidden shrink-0 z-30 h-[52px] bg-white border-b border-stone-200 px-3.5 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => setActiveTab('accueil')}
-          className="font-display text-lg font-bold text-stone-900 whitespace-nowrap shrink-0 flex items-center gap-2"
+          onClick={() => setProfileOpen(true)}
+          aria-label="Ouvrir le profil de l’atelier"
+          className="font-display text-base font-bold text-stone-900 whitespace-nowrap min-w-0 flex items-center gap-2"
         >
-          <Scissors className="h-4 w-4 text-[#1E3A5F]" />
-          <span>AtelierPro</span>
+          {db.settings.workshopLogoUrl ? (
+            <img
+              src={db.settings.workshopLogoUrl}
+              alt={db.settings.workshopName}
+              className="h-7 w-7 rounded-lg object-cover border border-stone-200 shrink-0"
+            />
+          ) : (
+            <Scissors className="h-4 w-4 text-[#1E3A5F] shrink-0" />
+          )}
+          <span className="truncate max-w-[170px] sm:max-w-xs">{db.settings.workshopName}</span>
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -536,19 +593,21 @@ export default function App() {
             type="button"
             onClick={() => {
               setEditingOrder(null);
+              setOrderFormClientId(null);
               setOrderFormOpen(true);
             }}
-            className="min-h-[40px] px-3 rounded-xl bg-[#1E3A5F] text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+            className="min-h-[38px] px-3 rounded-xl bg-[#1E3A5F] text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
-            <span>Commande</span>
+            <span className="sm:hidden">Commande</span>
+            <span className="hidden sm:inline">Nouvelle commande</span>
           </button>
         </div>
       </header>
 
-      {/* MAIN CONTENT AREA */}
-      <main className="flex-1 lg:pl-64 pb-24 lg:pb-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6">
+      {/* MAIN CONTENT AREA (scrolls internally on mobile so bottom bar never disappears) */}
+      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible lg:pl-64 pb-4 lg:pb-10">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-6">
           {/* Mobile Sub-navigation for Catalogue / Clients / Mercerie */}
           {isCatalogueFamily && (
             <div className="lg:hidden flex items-center gap-1.5 mb-5 p-1 bg-stone-200/70 rounded-xl">
@@ -573,18 +632,21 @@ export default function App() {
             </div>
           )}
 
+          <div key={activeTab} className="atelier-enter">
           {activeTab === 'accueil' && (
             <HomeAgendaView
               db={db}
-              onNewOrder={() => {
-                setEditingOrder(null);
-                setOrderFormOpen(true);
-              }}
               onOpenOrder={(orderId) => {
                 setSelectedOrderId(orderId);
                 setActiveTab('commandes');
               }}
               onNavigateTab={(tab) => setActiveTab(tab as MainTab)}
+              onOpenOrdersFiltered={(filter) => {
+                setOrderFilterPreset(filter);
+                setSelectedOrderId(null);
+                setActiveTab('commandes');
+              }}
+              onOpenProfile={() => setProfileOpen(true)}
             />
           )}
 
@@ -592,13 +654,11 @@ export default function App() {
             <OrdersView
               db={db}
               selectedOrderId={selectedOrderId}
+              initialFilter={orderFilterPreset}
               onSelectOrder={setSelectedOrderId}
-              onNewOrder={() => {
-                setEditingOrder(null);
-                setOrderFormOpen(true);
-              }}
               onEditOrder={(order) => {
                 setEditingOrder(order);
+                setOrderFormClientId(null);
                 setOrderFormOpen(true);
               }}
               onUpdateStatus={handleUpdateOrderStatus}
@@ -623,6 +683,11 @@ export default function App() {
               onOpenOrder={(orderId) => {
                 setSelectedOrderId(orderId);
                 setActiveTab('commandes');
+              }}
+              onCreateOrderForClient={(cid) => {
+                setEditingOrder(null);
+                setOrderFormClientId(cid);
+                setOrderFormOpen(true);
               }}
             />
           )}
@@ -663,13 +728,14 @@ export default function App() {
               onNotify={showToast}
             />
           )}
+          </div>
         </div>
       </main>
 
-      {/* MOBILE BOTTOM TAB BAR (4 primary destinations per Cahier des Charges) */}
+      {/* MOBILE BOTTOM TAB BAR (4 primary destinations, pinned via flex shrink-0) */}
       <nav
         aria-label="Navigation principale"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 pb-safe"
+        className="lg:hidden shrink-0 z-40 bg-white border-t border-stone-200 pb-safe shadow-[0_-2px_10px_rgba(28,25,23,0.04)]"
       >
         <div className="grid grid-cols-4 h-16 items-center">
           {[
@@ -718,12 +784,26 @@ export default function App() {
         isOpen={orderFormOpen}
         db={db}
         initialOrder={editingOrder}
+        defaultClientId={orderFormClientId}
         onSaveOrder={handleSaveOrder}
         onQuickAddClient={handleSaveClient}
         onClose={() => {
           setOrderFormOpen(false);
           setEditingOrder(null);
+          setOrderFormClientId(null);
         }}
+      />
+
+      {/* Workshop Profile Sheet */}
+      <WorkshopProfileSheet
+        isOpen={profileOpen}
+        settings={db.settings}
+        onSave={(next) => {
+          handleUpdateSettings(next);
+          showToast('Profil de l’atelier enregistré.');
+        }}
+        onOpenSecurity={() => setActiveTab('sauvegarde')}
+        onClose={() => setProfileOpen(false)}
       />
 
       {/* Offline Status & Feedback Toast */}

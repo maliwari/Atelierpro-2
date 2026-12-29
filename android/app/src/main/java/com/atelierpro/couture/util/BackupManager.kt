@@ -20,6 +20,30 @@ object BackupManager {
 
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
     private val ALLOWED_PHOTO_EXT = setOf("webp", "jpg", "jpeg", "png")
+    private const val MAX_DB_BYTES = 50L * 1024 * 1024 // 50 Mo
+    private const val MAX_PHOTO_BYTES = 10L * 1024 * 1024 // 10 Mo
+    private const val MAX_TOTAL_BYTES = 200L * 1024 * 1024 // 200 Mo
+    private const val MAX_ENTRIES = 2_000
+
+    private fun copyBounded(
+        zis: ZipInputStream,
+        fos: FileOutputStream,
+        maxEntryBytes: Long,
+        remainingTotalBytes: Long
+    ): Long {
+        val buffer = ByteArray(8192)
+        var entryTotal = 0L
+        while (true) {
+            val read = zis.read(buffer)
+            if (read == -1) break
+            entryTotal += read
+            if (entryTotal > maxEntryBytes || entryTotal > remainingTotalBytes) {
+                throw SecurityException("Archive de sauvegarde trop volumineuse ou corrompue.")
+            }
+            fos.write(buffer, 0, read)
+        }
+        return entryTotal
+    }
 
     fun isSafeArchiveEntryName(entryName: String): Boolean {
         if (entryName.isBlank() || entryName.startsWith("/") || entryName.startsWith("\\")) return false
@@ -81,19 +105,30 @@ object BackupManager {
 
         return try {
             var foundDb = false
+            var entryCount = 0
+            var totalExtracted = 0L
 
             context.contentResolver.openInputStream(sourceUri)?.use { inStream ->
                 ZipInputStream(inStream).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
+                        entryCount++
+                        if (entryCount > MAX_ENTRIES) {
+                            throw SecurityException("Trop de fichiers dans l'archive de sauvegarde.")
+                        }
                         val name = entry.name
                         if (!entry.isDirectory && isSafeArchiveEntryName(name)) {
+                            val remaining = MAX_TOTAL_BYTES - totalExtracted
                             if (name == AtelierDatabase.DB_FILE_NAME) {
-                                FileOutputStream(stagingDb).use { fos -> zis.copyTo(fos) }
+                                FileOutputStream(stagingDb).use { fos ->
+                                    totalExtracted += copyBounded(zis, fos, MAX_DB_BYTES, remaining)
+                                }
                                 foundDb = true
                             } else if (name.startsWith("photos/")) {
                                 val safeName = File(name).name
-                                FileOutputStream(File(stagingPhotosDir, safeName)).use { fos -> zis.copyTo(fos) }
+                                FileOutputStream(File(stagingPhotosDir, safeName)).use { fos ->
+                                    totalExtracted += copyBounded(zis, fos, MAX_PHOTO_BYTES, remaining)
+                                }
                             }
                         }
                         zis.closeEntry()

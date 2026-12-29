@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     $telephone   = trim((string) ($_POST['telephone'] ?? ''));
     $email       = strtolower(trim((string) ($_POST['email'] ?? '')));
     $codeAtelier = strtoupper(trim((string) ($_POST['code_atelier'] ?? '')));
-    $maxApp      = max(1, min(20, (int) ($_POST['max_appareils'] ?? 2)));
+    $maxApp      = max(1, min(20, (int) ($_POST['max_appareils'] ?? 1)));
 
     if ($codeAtelier === '') {
         $codeAtelier = generate_workshop_code();
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
         try {
             $stmt = $pdo->prepare(
                 'INSERT INTO ateliers (code_atelier, nom_atelier, telephone, email, password_hash, plan_abonnement, max_appareils, date_expiration)
-                 VALUES (:code, :nom, :tel, :email, :hash, :plan, :max_app, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 14 DAY))'
+                 VALUES (:code, :nom, :tel, :email, :hash, :plan, :max_app, NULL)'
             );
             $stmt->execute([
                 ':code'    => $codeAtelier,
@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                 ':plan'    => 'free',
                 ':max_app' => $maxApp,
             ]);
-            set_flash('success', "Atelier « {$nom} » créé avec le code {$codeAtelier} (14 jours d'essai).");
+            set_flash('success', "Atelier « {$nom} » créé avec le code {$codeAtelier} (plan Gratuit à vie).");
             header('Location: atelier_details.php?id=' . (int) $pdo->lastInsertId());
             exit;
         } catch (Throwable $e) {
@@ -72,14 +72,24 @@ if ($statusFilter === 'actifs') {
     $where[] = '(a.date_expiration IS NULL OR a.date_expiration < UTC_TIMESTAMP())';
 }
 
+$perPage = 50;
+$page = max(1, (int) ($_GET['page'] ?? 1));
+
+$whereSql = $where !== [] ? ' WHERE ' . implode(' AND ', $where) : '';
+
+$countStmt = $pdo->prepare('SELECT COUNT(*) FROM ateliers a' . $whereSql);
+$countStmt->execute($params);
+$totalAteliers = (int) $countStmt->fetchColumn();
+$totalPages = max(1, (int) ceil($totalAteliers / $perPage));
+if ($page > $totalPages) {
+    $page = $totalPages;
+}
+$offset = ($page - 1) * $perPage;
+
 $sql = 'SELECT a.id, a.code_atelier, a.nom_atelier, a.telephone, a.email, a.plan_abonnement,
                a.max_appareils, a.date_expiration,
                (SELECT COUNT(*) FROM appareils ap WHERE ap.atelier_id = a.id AND ap.statut = \'autorise\') AS devices_actifs
-        FROM ateliers a';
-if ($where !== []) {
-    $sql .= ' WHERE ' . implode(' AND ', $where);
-}
-$sql .= ' ORDER BY a.created_at DESC';
+        FROM ateliers a' . $whereSql . ' ORDER BY a.created_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset;
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -91,7 +101,7 @@ render_admin_header('Ateliers & Appareils', 'ateliers', $admin);
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
   <div>
     <h1 class="h3 fw-bold mb-1">Ateliers &amp; Appareils</h1>
-    <p class="text-muted small mb-0"><?= count($ateliers) ?> atelier(s) trouvé(s)</p>
+    <p class="text-muted small mb-0"><?= $totalAteliers ?> atelier(s) trouvé(s) · page <?= $page ?>/<?= $totalPages ?></p>
   </div>
   <button class="btn btn-indigo" type="button" data-bs-toggle="modal" data-bs-target="#newAtelierModal">
     <i class="bi bi-plus-lg me-1"></i> Ajouter un atelier
@@ -174,6 +184,27 @@ render_admin_header('Ateliers & Appareils', 'ateliers', $admin);
       </tbody>
     </table>
   </div>
+  <?php if ($totalPages > 1): ?>
+    <div class="p-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span class="small text-muted">Affichage de <?= count($ateliers) ?> sur <?= $totalAteliers ?></span>
+      <nav aria-label="Pagination ateliers">
+        <ul class="pagination pagination-sm mb-0">
+          <?php
+            $baseQuery = ['q' => $search, 'statut' => $statusFilter];
+            $prevUrl = 'ateliers.php?' . http_build_query($baseQuery + ['page' => max(1, $page - 1)]);
+            $nextUrl = 'ateliers.php?' . http_build_query($baseQuery + ['page' => min($totalPages, $page + 1)]);
+          ?>
+          <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e($prevUrl) ?>">Précédent</a>
+          </li>
+          <li class="page-item disabled"><span class="page-link"><?= $page ?> / <?= $totalPages ?></span></li>
+          <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e($nextUrl) ?>">Suivant</a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  <?php endif; ?>
 </div>
 
 <!-- Modal Nouvel Atelier -->

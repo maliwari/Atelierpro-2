@@ -27,14 +27,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $reference   = trim((string) ($_POST['reference_transaction'] ?? ''));
 
     if ($atelierId <= 0 || !isset(LICENSE_FORMULAS[$formule])) {
-        $error = 'Veuillez sélectionner un atelier et une formule valide (M1, M3 ou A1).';
+        $error = 'Veuillez sélectionner un atelier et une formule valide (P1 ou X1).';
     } elseif (!in_array($modePaiement, PAYMENT_METHODS, true)) {
         $error = 'Mode de paiement invalide.';
     } else {
-        $formulaInfo = LICENSE_FORMULAS[$formule];
-        $daysToAdd   = (int) $formulaInfo['days'];
-        $montantFcfa = (int) $formulaInfo['price_fcfa'];
-        $moisAnnee   = gmdate('Y-m');
+        $formulaInfo  = LICENSE_FORMULAS[$formule];
+        $daysToAdd    = (int) $formulaInfo['days'];
+        $montantFcfa  = (int) $formulaInfo['price_fcfa'];
+        $planTarget   = (string) $formulaInfo['plan'];
+        $maxDevices   = (int) $formulaInfo['max_devices'];
+        $maxTransfers = (int) $formulaInfo['max_transfers'];
+        $moisAnnee    = gmdate('Y-m');
 
         try {
             $pdo->beginTransaction();
@@ -58,16 +61,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Prolongation de date_expiration à partir de max(now, date_expiration)
             $upd = $pdo->prepare(
                 'UPDATE ateliers
-                 SET code_atelier    = :code_atelier,
-                     plan_abonnement = :plan,
-                     date_expiration = TIMESTAMPADD(DAY, :jours, GREATEST(COALESCE(date_expiration, UTC_TIMESTAMP()), UTC_TIMESTAMP()))
+                 SET code_atelier        = :code_atelier,
+                     plan_abonnement     = :plan,
+                     max_appareils       = :max_appareils,
+                     max_transferts      = :max_transferts,
+                     transferts_utilises = 0,
+                     date_expiration     = TIMESTAMPADD(DAY, :jours, GREATEST(COALESCE(date_expiration, UTC_TIMESTAMP()), UTC_TIMESTAMP()))
                  WHERE id = :id'
             );
             $upd->execute([
-                ':code_atelier' => $codeAtelier,
-                ':plan'         => $formule === 'A1' ? 'atelier_plus' : 'pro',
-                ':jours'        => $daysToAdd,
-                ':id'           => $atelierId,
+                ':code_atelier'   => $codeAtelier,
+                ':plan'           => $planTarget,
+                ':max_appareils'  => $maxDevices,
+                ':max_transferts' => $maxTransfers,
+                ':jours'          => $daysToAdd,
+                ':id'             => $atelierId,
             ]);
 
             $ins = $pdo->prepare(
@@ -120,7 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            $error = 'Erreur lors de la génération du code : ' . $e->getMessage();
+            error_log('[AtelierPro generer_code] ' . $e->getMessage());
+            $error = 'Erreur lors de la génération du code. Vérifiez les logs serveur ou réessayez.';
         }
     }
 }
@@ -165,7 +174,7 @@ render_admin_header('Générateur de codes & Paiements', 'generer', $admin);
           <?php foreach (LICENSE_FORMULAS as $key => $f): ?>
             <label class="border rounded-3 p-2 d-flex justify-content-between align-items-center" style="cursor:pointer;">
               <span class="d-flex align-items-center gap-2">
-                <input type="radio" name="formule" value="<?= e($key) ?>" class="form-check-input mt-0" <?= $key === 'M1' ? 'checked' : '' ?> required>
+                <input type="radio" name="formule" value="<?= e($key) ?>" class="form-check-input mt-0" <?= $key === 'P1' ? 'checked' : '' ?> required>
                 <span class="fw-semibold"><?= e($key) ?> — <?= e($f['label']) ?></span>
               </span>
               <span class="mono fw-bold text-primary"><?= e(format_fcfa($f['price_fcfa'])) ?></span>

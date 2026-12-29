@@ -42,7 +42,7 @@ if ($deviceUuid === '' || strlen($deviceUuid) > 100) {
 
 $atelierId = null;
 
-// 1) Authentification prioritaire via Bearer Token JWT
+// Authentification obligatoire via Bearer Token JWT (évite l'énumération de code_atelier et la saturation de quota)
 $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 if (preg_match('/^Bearer\s+(.+)$/i', trim((string) $authHeader), $m)) {
     $claims = JwtService::verifyToken($m[1]);
@@ -51,25 +51,18 @@ if (preg_match('/^Bearer\s+(.+)$/i', trim((string) $authHeader), $m)) {
     }
 }
 
+if ($atelierId === null || $atelierId <= 0) {
+    Response::error('Authorization Bearer Token valide requis.', 401);
+}
+
 try {
     $pdo->beginTransaction();
 
-    if ($atelierId !== null) {
-        $stmt = $pdo->prepare(
-            'SELECT id, code_atelier, nom_atelier, plan_abonnement, max_appareils, date_expiration
-             FROM ateliers WHERE id = :id FOR UPDATE'
-        );
-        $stmt->execute([':id' => $atelierId]);
-    } elseif ($codeAtelier !== '') {
-        $stmt = $pdo->prepare(
-            'SELECT id, code_atelier, nom_atelier, plan_abonnement, max_appareils, date_expiration
-             FROM ateliers WHERE code_atelier = :code FOR UPDATE'
-        );
-        $stmt->execute([':code' => $codeAtelier]);
-    } else {
-        $pdo->rollBack();
-        Response::error('Authorization Bearer Token ou code_atelier requis.', 401);
-    }
+    $stmt = $pdo->prepare(
+        'SELECT id, code_atelier, nom_atelier, plan_abonnement, max_appareils, date_expiration
+         FROM ateliers WHERE id = :id FOR UPDATE'
+    );
+    $stmt->execute([':id' => $atelierId]);
 
     $atelier = $stmt->fetch();
     if ($atelier === false) {

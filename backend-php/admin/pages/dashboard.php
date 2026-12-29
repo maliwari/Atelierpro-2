@@ -132,7 +132,7 @@ render_admin_header('Tableau de bord', 'dashboard', $admin);
               $codeAt = $row['code_atelier'] ?: 'ATEL-' . $row['id'];
               $msg = "Bonjour {$row['nom_atelier']}, votre licence AtelierPro ({$codeAt}) expire le "
                    . substr((string) $row['date_expiration'], 0, 10)
-                   . " (dans {$st['days_left']} jour(s)). Souhaitez-vous renouveler pour 30 jours (3 500 FCFA) ou 1 an (35 000 FCFA) ?";
+                   . " (dans {$st['days_left']} jour(s)). Souhaitez-vous renouveler pour 1 an : Pro Offline (10 000 FCFA) ou Full Cloud (25 000 FCFA) ?";
               $waHref = wa_url((string) $row['telephone'], $msg);
             ?>
             <tr>

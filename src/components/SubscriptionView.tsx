@@ -80,9 +80,16 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   const statusColorClass =
     evaluated.status === 'Actif'
       ? 'text-emerald-700'
-      : evaluated.status === 'Essai gratuit'
-      ? 'text-amber-700'
+      : evaluated.status === 'Gratuit'
+      ? 'text-[#1E3A5F]'
       : 'text-red-700';
+
+  const planLabel =
+    evaluated.planType === 'atelier_plus'
+      ? 'Full Cloud (X1)'
+      : evaluated.planType === 'pro'
+      ? 'Pro Offline (P1)'
+      : 'Gratuit';
 
   const handleCopyId = async () => {
     try {
@@ -156,7 +163,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 <div>
                   <p className="text-xs text-stone-500">Statut actuel</p>
                   <p className={`text-base font-semibold ${statusColorClass}`}>
-                    {evaluated.status}
+                    {planLabel}
                   </p>
                 </div>
               </div>
@@ -164,10 +171,14 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               <div className="text-right">
                 <p className="text-xs text-stone-500">Date d’expiration</p>
                 <p className="font-mono-num text-sm font-semibold text-stone-900">
-                  {formatDateFr(evaluated.expirationDate)}
+                  {evaluated.status === 'Gratuit'
+                    ? 'Illimitée'
+                    : formatDateFr(evaluated.expirationDate)}
                 </p>
                 <p className={`text-xs font-mono-num ${statusColorClass}`}>
-                  {evaluated.status === 'Expiré'
+                  {evaluated.status === 'Gratuit'
+                    ? 'Version gratuite à vie'
+                    : evaluated.status === 'Expiré'
                     ? 'Expiré'
                     : `${evaluated.remainingDays} jour(s) restant(s)`}
                 </p>
@@ -175,9 +186,17 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             </div>
 
             <div className="border-t border-stone-200 pt-4 space-y-2.5">
-              <p className="text-xs text-stone-600 leading-relaxed">
-                Envoyez votre identifiant sur WhatsApp pour obtenir un code mensuel (<strong>M1</strong> : 30 jours) ou annuel (<strong>A1</strong> : 365 jours).
-              </p>
+              <div className="text-xs text-stone-600 leading-relaxed space-y-1">
+                <p>
+                  <strong>Gratuit (0 FCFA)</strong> : 1 appareil hors-ligne, max 15 clients et 10 commandes actives.
+                </p>
+                <p>
+                  <strong>Pro Offline P1 (10 000 FCFA / an)</strong> : 1 appareil hors-ligne, tout illimité + 2 transferts/an en cas de perte de téléphone.
+                </p>
+                <p>
+                  <strong>Full Cloud X1 (25 000 FCFA / an)</strong> : jusqu’à 5 appareils, synchro Cloud automatique et support prioritaire.
+                </p>
+              </div>
               <a
                 href={whatsappUrl}
                 target="_blank"
@@ -212,7 +231,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  placeholder="Ex : M1-8F3A1B ou A1-4C9E2D"
+                  placeholder="Ex : P1-4C9E2D ou X1-9A2B7C"
                   className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3 text-sm font-mono-num uppercase tracking-wider"
                 />
               </div>

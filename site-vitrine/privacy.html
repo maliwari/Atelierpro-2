@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Politique de Confidentialité — AtelierPro</title>
+  <meta name="description" content="Politique de confidentialité de l'application Android AtelierPro (gestion d'atelier de couture hors-ligne et synchronisation Cloud optionnelle).">
+  <style>
+    :root {
+      --bg: #faf8f5;
+      --surface: #ffffff;
+      --ink: #16161a;
+      --muted: #5c5c66;
+      --line: #e7e2da;
+      --accent: #312e81;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.7;
+    }
+    .container {
+      width: min(820px, 100% - 2rem);
+      margin-inline: auto;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+      padding: 1.25rem 0;
+    }
+    header a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    main {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      margin: 2rem auto 3rem;
+      padding: clamp(1.5rem, 4vw, 2.75rem);
+    }
+    h1 {
+      margin: 0 0 0.35rem;
+      font-size: clamp(1.65rem, 3.2vw, 2.2rem);
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+    }
+    .updated {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin: 0 0 2rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--line);
+    }
+    h2 {
+      margin: 2rem 0 0.65rem;
+      font-size: 1.2rem;
+      color: var(--accent);
+      letter-spacing: -0.01em;
+    }
+    p, li {
+      font-size: 0.97rem;
+      color: #27272e;
+    }
+    ul {
+      padding-left: 1.25rem;
+      display: grid;
+      gap: 0.4rem;
+    }
+    .callout {
+      margin-top: 1.5rem;
+      padding: 1.1rem 1.25rem;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      font-size: 0.95rem;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: #f3f1ed;
+      padding: 0.1rem 0.35rem;
+      border-radius: 5px;
+      font-size: 0.88em;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+      padding-bottom: 2.5rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <a href="index.html">← AtelierPro</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1>Politique de Confidentialité — AtelierPro</h1>
+    <p class="updated">Dernière mise à jour : décembre 2026 · Éditeur : AtelierPro (CRFD Mali)</p>
+
+    <p>
+      <strong>AtelierPro</strong> (identifiant d’application Android : <code>com.atelierpro.couture</code>) est une application de gestion d’atelier de couture conçue en mode <strong>Offline-First</strong>, avec une option facultative de synchronisation Cloud multi-appareils via <code>https://api-atelierpro.crfdmali.org</code>.
+    </p>
+
+    <h2>1. Données enregistrées localement sur votre appareil</h2>
+    <p>Toutes les informations saisies fonctionnent d’abord dans la mémoire interne privée de votre appareil (base SQLite Room et dossiers privés de l’application) :</p>
+    <ul>
+      <li>Coordonnées de vos clients (nom, téléphone, adresse, notes, mensurations).</li>
+      <li>Commandes, dates d’essayage et de livraison, photos de tissus, modèles de couture et stocks de mercerie.</li>
+      <li>Données internes d’atelier (dépenses, justificatifs, fiches employés et rémunérations).</li>
+      <li>État de licence hors-ligne (identifiant unique <code>ATEL-XXXX</code>, date d’expiration et codes d’activation déjà utilisés).</li>
+    </ul>
+
+    <h2>2. Synchronisation Cloud et licences (optionnelle)</h2>
+    <p>Lorsque vous créez un compte ou activez la synchronisation Cloud :</p>
+    <ul>
+      <li><strong>Données transmises en HTTPS chiffré</strong> : informations de compte atelier (nom d’atelier, adresse e-mail, téléphone), données métier de l’atelier (clients, commandes, modèles, mercerie, employés, dépenses et photos associées), ainsi que l’identifiant technique d’installation (<code>device_uuid</code> et modèle de l’appareil) afin de vérifier le quota d’appareils autorisés et prévenir la fraude.</li>
+      <li><strong>Cloisonnement strict</strong> : chaque atelier dispose d’un espace isolé (<code>atelier_id</code>) inaccessible aux autres ateliers.</li>
+      <li><strong>Authentification sécurisée</strong> : les mots de passe sont stockés sous forme de hachage cryptographique fort (bcrypt) et les sessions utilisent des jetons sécurisés transmis via <code>EncryptedSharedPreferences</code> côté Android.</li>
+      <li><strong>Aucun partage commercial</strong> : nous ne vendons, ne louons et ne cédons jamais vos données à des tiers publicitaires. Aucun SDK publicitaire n’est intégré à l’application.</li>
+    </ul>
+
+    <h2>3. Permissions Android et partages volontaires</h2>
+    <ul>
+      <li><strong>Appareil photo (<code>CAMERA</code>)</strong> : utilisé uniquement lorsque vous photographiez un tissu, un modèle, un logo ou un justificatif de dépense.</li>
+      <li><strong>Biométrie (<code>BiometricPrompt</code>)</strong> : déverrouillage local des modules Finances et RH via le système Android. Aucune donnée biométrique n’est lue, stockée ni transmise.</li>
+      <li><strong>Accès réseau (<code>INTERNET</code>)</strong> : utilisé pour la synchronisation Cloud optionnelle et la vérification de licence.</li>
+      <li><strong>Partage volontaire (WhatsApp, PDF, ZIP)</strong> : l’envoi de reçus PDF, de fiches de coupe ou de demandes d’activation WhatsApp s’effectue exclusivement sur votre action explicite.</li>
+    </ul>
+
+    <h2>4. Conservation, portabilité et sécurité</h2>
+    <p>
+      La sauvegarde système automatique Android est désactivée (<code>android:allowBackup="false"</code>) : la désinstallation de l’application efface les données locales de l’appareil. Vous pouvez exporter vos données au format <code>.zip</code> ou <code>.csv</code> à tout moment depuis <strong>Finances → Réglages</strong>.
+    </p>
+    <p>
+      Les données synchronisées dans le Cloud sont conservées tant que votre compte atelier reste actif ou jusqu’à votre demande de suppression.
+    </p>
+
+    <h2>5. Suppression de compte et de données</h2>
+    <div class="callout">
+      Vous pouvez réinitialiser les données locales directement dans l’application (<strong>Finances → Réglages</strong>).<br>
+      Pour demander la <strong>suppression définitive de votre compte Cloud</strong> et de toutes les données/photos associées, écrivez à <a href="mailto:crfd.mali@gmail.com?subject=Suppression%20de%20compte%20AtelierPro"><strong>crfd.mali@gmail.com</strong></a> (en précisant l’e-mail du compte et votre code <code>ATEL-XXXX</code>) ou contactez le support sur <a href="https://wa.me/22365972000?text=Bonjour%2C%20je%20souhaite%20supprimer%20mon%20compte%20AtelierPro." target="_blank" rel="noopener noreferrer">WhatsApp (+223 65 97 20 00)</a>. Les demandes sont traitées sous 7 jours ouvrés.
+    </div>
+
+    <h2>6. Modifications de cette politique</h2>
+    <p>
+      Cette politique peut être mise à jour en cas d’évolution fonctionnelle ou réglementaire. La date de dernière mise à jour figure en haut de cette page.
+    </p>
+
+    <h2>7. Contact</h2>
+    <p>
+      Pour toute question concernant la confidentialité ou vos données personnelles :<br>
+      E-mail : <a href="mailto:crfd.mali@gmail.com">crfd.mali@gmail.com</a><br>
+      WhatsApp : <a href="https://wa.me/22365972000" target="_blank" rel="noopener noreferrer">+223 65 97 20 00</a>
+    </p>
+  </main>
+
+  <footer>
+    © 2026 AtelierPro — CRFD Mali · <a href="index.html">Retour à la vitrine</a>
+  </footer>
+</body>
+</html>

@@ -35,6 +35,7 @@ import java.io.File
 fun CatalogClientsInventoryScreen(
     state: AtelierUiState,
     initialSubTab: Int = 0,
+    onCreateOrderForClient: (String) -> Unit = {},
     onSaveModel: (GarmentModelEntity) -> Unit,
     onDeleteModel: (GarmentModelEntity) -> Unit,
     onSaveClient: (ClientEntity) -> Unit,
@@ -140,7 +141,7 @@ fun CatalogClientsInventoryScreen(
                     }
                     items(clients, key = { it.id }) { c ->
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StoneBorder)) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(c.fullName, fontWeight = FontWeight.Bold)
@@ -155,6 +156,15 @@ fun CatalogClientsInventoryScreen(
                                         IconButton(onClick = { editingClient = c; showClientModal = true }) { Icon(Icons.Default.Edit, contentDescription = "Modifier") }
                                         IconButton(onClick = { onDeleteClient(c) }) { Icon(Icons.Default.Delete, contentDescription = "Supprimer", tint = CrimsonAlert) }
                                     }
+                                }
+                                FilledTonalButton(
+                                    onClick = { onCreateOrderForClient(c.id) },
+                                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Nouvelle commande", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -380,9 +390,15 @@ private fun ModelEditorModal(
     )
 
     if (showPriceKeypad) {
-        NumericKeypadDialog("Prix par défaut", state.settings.currency, defaultPrice.toDouble(), false, 1000.0, { showPriceKeypad = false }) {
-            defaultPrice = it.toLong()
-        }
+        NumericKeypadDialog(
+            title = "Prix par défaut",
+            unit = state.settings.currency,
+            initialValue = defaultPrice.toDouble(),
+            allowDecimal = false,
+            step = 1000.0,
+            onDismiss = { showPriceKeypad = false },
+            onConfirm = { defaultPrice = it.toLong() }
+        )
     }
 }
 
@@ -436,9 +452,17 @@ private fun ClientEditorModal(
     )
 
     keypadMeas?.let { key ->
-        NumericKeypadDialog(key, "cm", measurements[key] ?: 0.0, true, 0.5, { keypadMeas = null }) { next ->
-            measurements = measurements.toMutableMap().apply { put(key, next) }
-        }
+        NumericKeypadDialog(
+            title = key,
+            unit = "cm",
+            initialValue = measurements[key] ?: 0.0,
+            allowDecimal = true,
+            step = 0.5,
+            onDismiss = { keypadMeas = null },
+            onConfirm = { next ->
+                measurements = measurements.toMutableMap().apply { put(key, next) }
+            }
+        )
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.atelierpro.couture.data.AtelierCalculations
@@ -38,15 +39,20 @@ fun OrdersScreen(
     state: AtelierUiState,
     isTablet: Boolean,
     selectedOrderId: String?,
+    initialFilter: String = "En cours",
+    filterVersion: Int = 0,
     onSelectOrder: (String?) -> Unit,
-    onNewOrder: () -> Unit,
     onEditOrder: (OrderEntity) -> Unit,
     onDeleteOrder: (OrderEntity) -> Unit,
     onUpdateStatus: (OrderEntity, OrderStatus) -> Unit,
     onUpdatePayment: (OrderEntity, Long) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("En cours") }
+    var filter by remember { mutableStateOf(initialFilter) }
+
+    LaunchedEffect(initialFilter, filterVersion) {
+        filter = initialFilter
+    }
 
     val today = LocalDate.now()
     val filteredOrders = remember(state.orders, state.clients, state.models, search, filter, today) {
@@ -75,13 +81,24 @@ fun OrdersScreen(
     if (isTablet) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(0.42f).fillMaxHeight()) {
-                OrdersFilterHeader(search, { search = it }, filter, { filter = it }, onNewOrder)
+                OrdersFilterHeader(search, { search = it }, filter, { filter = it })
                 LazyColumn(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filteredOrders, key = { it.id }) { ord ->
-                        OrderRowCard(state, ord, ord.id == selectedOrder?.id) { onSelectOrder(ord.id) }
+                    if (filteredOrders.isEmpty()) {
+                        item {
+                            Text(
+                                "Aucune commande pour ce filtre.",
+                                color = StoneMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        items(filteredOrders, key = { it.id }) { ord ->
+                            OrderRowCard(state, ord, ord.id == selectedOrder?.id) { onSelectOrder(ord.id) }
+                        }
                     }
                 }
             }
@@ -119,13 +136,24 @@ fun OrdersScreen(
             )
         } else {
             Column(Modifier.fillMaxSize()) {
-                OrdersFilterHeader(search, { search = it }, filter, { filter = it }, onNewOrder)
+                OrdersFilterHeader(search, { search = it }, filter, { filter = it })
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filteredOrders, key = { it.id }) { ord ->
-                        OrderRowCard(state, ord, false) { onSelectOrder(ord.id) }
+                    if (filteredOrders.isEmpty()) {
+                        item {
+                            Text(
+                                "Aucune commande pour ce filtre.",
+                                color = StoneMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 20.dp)
+                            )
+                        }
+                    } else {
+                        items(filteredOrders, key = { it.id }) { ord ->
+                            OrderRowCard(state, ord, false) { onSelectOrder(ord.id) }
+                        }
                     }
                 }
             }
@@ -138,27 +166,22 @@ private fun OrdersFilterHeader(
     search: String,
     onSearch: (String) -> Unit,
     filter: String,
-    onFilter: (String) -> Unit,
-    onNewOrder: () -> Unit
+    onFilter: (String) -> Unit
 ) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Commandes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Button(
-                onClick = onNewOrder,
-                colors = ButtonDefaults.buttonColors(containerColor = IndigoAtelier),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Nouvelle")
-            }
-        }
+        Text("Commandes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         OutlinedTextField(
             value = search,
             onValueChange = onSearch,
             placeholder = { Text("Rechercher client, modèle, réf…") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (search.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onSearch("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Effacer la recherche")
+                    }
+                }
+            } else null,
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp)
@@ -284,11 +307,26 @@ private fun OrderDetailContent(
 
         // Workflow 1-click
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val currentIdx = OrderStatus.entries.indexOfFirst { it.label == order.status }
+            val nextStatus = if (currentIdx >= 0) OrderStatus.entries.getOrNull(currentIdx + 1) else null
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Suivi de production (1 clic)", style = MaterialTheme.typography.labelLarge)
                     if (order.stockDeducted) {
                         Text("Mercerie déduite", style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (nextStatus != null) {
+                    Button(
+                        onClick = { onUpdateStatus(nextStatus) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = IndigoAtelier)
+                    ) {
+                        Text("Passer à « ${nextStatus.label} »", fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
                 if (missingMaterials.isNotEmpty()) {
@@ -309,12 +347,22 @@ private fun OrderDetailContent(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OrderStatus.entries.take(3).forEach { st ->
-                        FilterChip(selected = order.status == st.label, onClick = { onUpdateStatus(st) }, label = { Text(st.label) }, modifier = Modifier.weight(1f))
+                        FilterChip(
+                            selected = order.status == st.label,
+                            onClick = { onUpdateStatus(st) },
+                            label = { Text(st.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OrderStatus.entries.drop(3).forEach { st ->
-                        FilterChip(selected = order.status == st.label, onClick = { onUpdateStatus(st) }, label = { Text(st.label) }, modifier = Modifier.weight(1f))
+                        FilterChip(
+                            selected = order.status == st.label,
+                            onClick = { onUpdateStatus(st) },
+                            label = { Text(st.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -436,6 +484,11 @@ private fun OrderDetailContent(
             initialValue = order.advancePaid.toDouble(),
             allowDecimal = false,
             step = if (state.settings.currency == "FCFA") 1000.0 else 5.0,
+            quickPresets = listOf(
+                "0" to 0.0,
+                "50%" to (order.totalPrice / 2.0),
+                "Soldé" to order.totalPrice.toDouble()
+            ),
             onDismiss = { showPaymentKeypad = false },
             onConfirm = { onUpdatePayment(it.toLong()) }
         )

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { Check, Delete, Minus, Plus, X } from 'lucide-react';
 
+interface QuickPreset {
+  label: string;
+  value: number;
+}
+
 interface NumericKeypadSheetProps {
   isOpen: boolean;
   title: string;
@@ -8,6 +13,7 @@ interface NumericKeypadSheetProps {
   initialValue: number;
   allowDecimal?: boolean;
   step?: number;
+  quickPresets?: QuickPreset[];
   onConfirm: (val: number) => void;
   onClose: () => void;
 }
@@ -19,6 +25,7 @@ export const NumericKeypadSheet: React.FC<NumericKeypadSheetProps> = ({
   initialValue,
   allowDecimal = true,
   step = 1,
+  quickPresets,
   onConfirm,
   onClose,
 }) => {
@@ -97,6 +104,22 @@ export const NumericKeypadSheet: React.FC<NumericKeypadSheetProps> = ({
             <Plus className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Optional 1-tap presets for rapid input */}
+        {quickPresets && quickPresets.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {quickPresets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setRaw(String(Math.max(0, preset.value)))}
+                className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-stone-100 hover:bg-[#1E3A5F]/10 text-stone-800 text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Tactile 3x4 keypad */}
         <div className="grid grid-cols-3 gap-2 mb-4">

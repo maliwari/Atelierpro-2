@@ -47,18 +47,21 @@ final class AuthController
         }
 
         $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
-        $expiration = gmdate('Y-m-d H:i:s', strtotime('+30 days'));
+        $expiration = null;
+        $codeAtelier = $this->generateUniqueWorkshopCode($pdo);
 
         $stmt = $pdo->prepare(
-            'INSERT INTO ateliers (nom_atelier, telephone, email, password_hash, plan_abonnement, date_expiration)
-             VALUES (:nom_atelier, :telephone, :email, :password_hash, :plan, :expiration)'
+            'INSERT INTO ateliers (code_atelier, nom_atelier, telephone, email, password_hash, plan_abonnement, max_appareils, date_expiration)
+             VALUES (:code_atelier, :nom_atelier, :telephone, :email, :password_hash, :plan, :max_appareils, :expiration)'
         );
         $stmt->execute([
+            ':code_atelier'  => $codeAtelier,
             ':nom_atelier'   => $nomAtelier,
             ':telephone'     => $telephone,
             ':email'         => $email,
             ':password_hash' => $passwordHash,
             ':plan'          => 'free',
+            ':max_appareils' => 1,
             ':expiration'    => $expiration,
         ]);
 
@@ -70,6 +73,7 @@ final class AuthController
             'token'   => $token,
             'atelier' => [
                 'id'              => $atelierId,
+                'code_atelier'    => $codeAtelier,
                 'nom_atelier'     => $nomAtelier,
                 'telephone'       => $telephone,
                 'email'           => $email,
@@ -77,6 +81,24 @@ final class AuthController
                 'date_expiration' => $expiration,
             ],
         ], 201);
+    }
+
+    private function generateUniqueWorkshopCode(\PDO $pdo): string
+    {
+        $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $checkStmt = $pdo->prepare('SELECT id FROM ateliers WHERE code_atelier = :code LIMIT 1');
+        for ($attempt = 0; $attempt < 15; $attempt++) {
+            $suffix = '';
+            for ($i = 0; $i < 4; $i++) {
+                $suffix .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $candidate = 'ATEL-' . $suffix;
+            $checkStmt->execute([':code' => $candidate]);
+            if ($checkStmt->fetch() === false) {
+                return $candidate;
+            }
+        }
+        throw new \RuntimeException('Impossible de générer un code atelier unique.');
     }
 
     public function login(): never

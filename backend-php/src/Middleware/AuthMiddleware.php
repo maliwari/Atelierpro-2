@@ -41,10 +41,27 @@ final class AuthMiddleware
             Response::error('Compte atelier introuvable.', 401);
         }
 
-        if (!empty($atelier['date_expiration']) && strtotime((string) $atelier['date_expiration']) < time()) {
+        if (($atelier['plan_abonnement'] ?? 'free') !== 'free'
+            && !empty($atelier['date_expiration'])
+            && strtotime((string) $atelier['date_expiration']) < time()) {
             Response::error('Abonnement expiré. Veuillez renouveler votre offre.', 403);
         }
 
         return $atelier;
+    }
+
+    /**
+     * Checks that the authenticated atelier's plan allows Cloud sync & uploads.
+     * Allowed: atelier_plus (Full Cloud — 25 000 FCFA/an).
+     * Blocked: free (Gratuit) and pro (Pro Offline — 10 000 FCFA/an).
+     */
+    public static function requireCloudAccess(array $atelier): void
+    {
+        if (($atelier['plan_abonnement'] ?? 'free') !== 'atelier_plus') {
+            Response::error(
+                'La synchronisation Cloud est incluse dans la formule Full Cloud (25 000 FCFA/an). Votre formule actuelle fonctionne 100 % hors-ligne.',
+                403
+            );
+        }
     }
 }

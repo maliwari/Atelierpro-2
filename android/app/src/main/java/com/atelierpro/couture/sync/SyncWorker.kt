@@ -15,6 +15,14 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val syncResult = SyncManager.getInstance(applicationContext).syncNow(silent = true)
-        return if (syncResult.isSuccess) Result.success() else Result.retry()
+        if (syncResult.isSuccess) {
+            return Result.success()
+        }
+        val err = syncResult.exceptionOrNull()
+        return if (err is DeviceAuthorizationException || err is SecurityException) {
+            Result.failure()
+        } else {
+            Result.retry()
+        }
     }
 }

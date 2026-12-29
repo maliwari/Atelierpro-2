@@ -154,7 +154,9 @@ export interface Expense {
 
 export interface AtelierSettings {
   workshopName: string;
+  ownerName?: string;
   workshopPhone: string;
+  workshopEmail?: string;
   workshopAddress: string;
   workshopLogoUrl?: string;
   currency: 'FCFA' | '€' | 'MAD';
@@ -162,11 +164,11 @@ export interface AtelierSettings {
   pinEnabled: boolean;
 }
 
-export type LicenseStatusLabel = 'Essai gratuit' | 'Actif' | 'Expiré';
+export type LicenseStatusLabel = 'Gratuit' | 'Actif' | 'Expiré';
 
 export interface UsedActivationCode {
   code: string;
-  durationCode: 'M1' | 'M3' | 'A1';
+  durationCode: 'P1' | 'X1';
   daysAdded: number;
   usedAt: string;
   isSynced: 0 | 1;
@@ -174,7 +176,7 @@ export interface UsedActivationCode {
 
 export interface AtelierLicenseState {
   workshopCode: string;
-  planType: 'trial' | 'pro';
+  planType: 'free' | 'pro' | 'atelier_plus';
   expirationDate: string; // YYYY-MM-DD
   lastKnownEpochMs: number;
   lastKnownIso: string;

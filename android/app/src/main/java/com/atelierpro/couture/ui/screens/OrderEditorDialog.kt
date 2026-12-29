@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,12 +34,16 @@ import java.time.ZoneOffset
 fun OrderEditorDialog(
     state: AtelierUiState,
     initialOrder: OrderEntity? = null,
+    defaultClientId: String? = null,
     onDismiss: () -> Unit,
     onQuickAddClient: (ClientEntity) -> Unit,
     onSaveOrder: (OrderEntity) -> Unit
 ) {
     val today = LocalDate.now()
-    var selectedClientId by remember { mutableStateOf(initialOrder?.clientId ?: state.clients.firstOrNull()?.id ?: "") }
+    var selectedClientId by remember {
+        mutableStateOf(initialOrder?.clientId ?: defaultClientId ?: state.clients.firstOrNull()?.id ?: "")
+    }
+    var clientSearch by remember { mutableStateOf("") }
     var selectedModelId by remember { mutableStateOf(initialOrder?.modelId ?: state.models.firstOrNull()?.id ?: "") }
     var fabricPhotoPath by remember { mutableStateOf(initialOrder?.fabricPhotoPath ?: "") }
     var fabricNotes by remember { mutableStateOf(initialOrder?.fabricNotes ?: "") }
@@ -78,6 +83,7 @@ fun OrderEditorDialog(
     var keypadCallback by remember { mutableStateOf<(Double) -> Unit>({}) }
     var keypadDecimal by remember { mutableStateOf(true) }
     var keypadStep by remember { mutableStateOf(0.5) }
+    var keypadPresets by remember { mutableStateOf<List<Pair<String, Double>>>(emptyList()) }
 
     // Date picker target: "fitting" or "delivery"
     var datePickerTarget by remember { mutableStateOf<String?>(null) }
@@ -167,8 +173,35 @@ fun OrderEditorDialog(
                     } else if (state.clients.isEmpty()) {
                         Text("Aucun client enregistré. Cliquez sur « Nouveau client » ci-dessus.", color = AmberAlert, style = MaterialTheme.typography.bodySmall)
                     } else {
+                        val filteredClients = remember(state.clients, clientSearch, selectedClientId) {
+                            val q = clientSearch.trim().lowercase()
+                            if (q.isEmpty()) state.clients
+                            else state.clients.filter {
+                                it.id == selectedClientId ||
+                                    it.fullName.lowercase().contains(q) ||
+                                    it.phone.contains(q)
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.clients.forEach { cli ->
+                            if (state.clients.size > 5) {
+                                OutlinedTextField(
+                                    value = clientSearch,
+                                    onValueChange = { clientSearch = it },
+                                    placeholder = { Text("Filtrer client (nom ou tél)…") },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = if (clientSearch.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { clientSearch = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Effacer")
+                                            }
+                                        }
+                                    } else null,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                            filteredClients.forEach { cli ->
                                 val active = cli.id == selectedClientId
                                 Surface(
                                     onClick = { selectedClientId = cli.id },
@@ -181,6 +214,9 @@ fun OrderEditorDialog(
                                         Text(cli.phone, style = MaterialTheme.typography.bodySmall, color = StoneMuted)
                                     }
                                 }
+                            }
+                            if (filteredClients.isEmpty()) {
+                                Text("Aucun client ne correspond à « $clientSearch ».", style = MaterialTheme.typography.bodySmall, color = StoneMuted)
                             }
                         }
                     }
@@ -259,6 +295,7 @@ fun OrderEditorDialog(
                                             keypadTarget = Triple(key, "cm", valNum)
                                             keypadDecimal = true
                                             keypadStep = 0.5
+                                            keypadPresets = emptyList()
                                             keypadCallback = { next ->
                                                 measurements = measurements.toMutableMap().apply { put(key, next) }
                                             }
@@ -346,6 +383,7 @@ fun OrderEditorDialog(
                                 keypadTarget = Triple("Prix total", state.settings.currency, totalPrice.toDouble())
                                 keypadDecimal = false
                                 keypadStep = if (state.settings.currency == "FCFA") 1000.0 else 5.0
+                                keypadPresets = emptyList()
                                 keypadCallback = { totalPrice = it.toLong() }
                             },
                             colors = CardDefaults.cardColors(containerColor = CreamCanvas),
@@ -361,6 +399,11 @@ fun OrderEditorDialog(
                                 keypadTarget = Triple("Avance versée", state.settings.currency, advancePaid.toDouble())
                                 keypadDecimal = false
                                 keypadStep = if (state.settings.currency == "FCFA") 1000.0 else 5.0
+                                keypadPresets = listOf(
+                                    "0" to 0.0,
+                                    "50%" to (totalPrice / 2.0),
+                                    "Soldé" to totalPrice.toDouble()
+                                )
                                 keypadCallback = { advancePaid = it.toLong().coerceAtMost(totalPrice) }
                             },
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
@@ -379,6 +422,23 @@ fun OrderEditorDialog(
                             Column(Modifier.padding(10.dp)) {
                                 Text("Reste", style = MaterialTheme.typography.labelSmall, color = StoneMuted)
                                 Text("$balance ${state.settings.currency}", fontWeight = FontWeight.Bold, color = if (balance > 0) CrimsonAlert else EmeraldSuccess)
+                            }
+                        }
+                    }
+
+                    if (totalPrice > 0L) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "Aucune (0)" to 0L,
+                                "50 %" to (totalPrice / 2L),
+                                "100 % (Soldé)" to totalPrice
+                            ).forEach { (presetLabel, presetAmount) ->
+                                FilterChip(
+                                    selected = advancePaid == presetAmount,
+                                    onClick = { advancePaid = presetAmount },
+                                    label = { Text(presetLabel, maxLines = 1) },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
@@ -434,6 +494,7 @@ fun OrderEditorDialog(
             initialValue = initVal,
             allowDecimal = keypadDecimal,
             step = keypadStep,
+            quickPresets = keypadPresets,
             onDismiss = { keypadTarget = null },
             onConfirm = keypadCallback
         )

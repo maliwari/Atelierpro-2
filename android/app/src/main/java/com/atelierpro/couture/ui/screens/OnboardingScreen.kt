@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atelierpro.couture.data.AtelierConstants
+import com.atelierpro.couture.ui.components.PhotoPickerCard
 import com.atelierpro.couture.ui.theme.*
 
 @Composable
@@ -22,6 +23,7 @@ fun OnboardingScreen(
         workshopName: String,
         phone: String,
         address: String,
+        logoPath: String,
         currency: String,
         pin: String,
         pinEnabled: Boolean,
@@ -31,6 +33,7 @@ fun OnboardingScreen(
     var workshopName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("+223 ") }
     var address by remember { mutableStateOf("") }
+    var logoPath by remember { mutableStateOf("") }
     var currency by remember { mutableStateOf("FCFA") }
     var pinEnabled by remember { mutableStateOf(true) }
     var pin by remember { mutableStateOf("") }
@@ -85,6 +88,12 @@ fun OnboardingScreen(
                         label = { Text("Adresse / Quartier") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+
+                    PhotoPickerCard(
+                        label = "Logo de l’atelier (optionnel)",
+                        photoPath = logoPath,
+                        onPhotoChanged = { logoPath = it }
                     )
 
                     Text("Devise utilisée", style = MaterialTheme.typography.labelLarge)
@@ -152,7 +161,7 @@ fun OnboardingScreen(
                         errorMsg = "Veuillez choisir un code PIN à 4 chiffres."
                         return@Button
                     }
-                    onComplete(workshopName, phone, address, currency, pin, pinEnabled, loadSample)
+                    onComplete(workshopName, phone, address, logoPath, currency, pin, pinEnabled, loadSample)
                 },
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = IndigoAtelier),

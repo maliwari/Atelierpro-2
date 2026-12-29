@@ -15,6 +15,7 @@ interface OrderFormSheetProps {
   isOpen: boolean;
   db: AtelierDatabase;
   initialOrder?: Order | null;
+  defaultClientId?: string | null;
   onSaveOrder: (order: Order, updatedClientMeasurements?: Record<string, number>) => void;
   onQuickAddClient: (client: Client) => void;
   onClose: () => void;
@@ -31,6 +32,7 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
   isOpen,
   db,
   initialOrder,
+  defaultClientId,
   onSaveOrder,
   onQuickAddClient,
   onClose,
@@ -38,6 +40,7 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
   const todayISO = new Date().toISOString().split('T')[0];
 
   const [clientId, setClientId] = useState<string>('');
+  const [clientQuery, setClientQuery] = useState<string>('');
   const [modelId, setModelId] = useState<string>('');
   const [fabricPhotoUrl, setFabricPhotoUrl] = useState<string>('');
   const [fabricNotes, setFabricNotes] = useState<string>('');
@@ -65,6 +68,7 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
     value: number;
     allowDecimal: boolean;
     step: number;
+    quickPresets?: { label: string; value: number }[];
     onApply: (v: number) => void;
   }>({
     open: false,
@@ -104,8 +108,10 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
       setPrefilledFromClient(false);
     } else {
       const defaultModel = db.models[0];
-      const defaultClient = db.clients[0];
+      const defaultClient =
+        (defaultClientId && db.clients.find((c) => c.id === defaultClientId)) || db.clients[0];
       setClientId(defaultClient?.id || '');
+      setClientQuery('');
       setModelId(defaultModel?.id || '');
       setFabricPhotoUrl('');
       setFabricNotes('');
@@ -117,7 +123,7 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
       setAdvancePaid(0);
       setNotes('');
     }
-  }, [isOpen, initialOrder, db.models, db.clients, db.employees, todayISO]);
+  }, [isOpen, initialOrder, defaultClientId, db.models, db.clients, db.employees, todayISO]);
 
   // Dynamically sync required measurements & pre-fill from client history when client/model changes (for new orders)
   useEffect(() => {
@@ -279,18 +285,38 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
                 </button>
               </div>
             ) : (
-              <select
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                required
-                className="w-full min-h-[48px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm font-medium text-stone-900"
-              >
-                {db.clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} ({c.phone})
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-2">
+                {db.clients.length > 5 && (
+                  <input
+                    type="search"
+                    placeholder="Filtrer un client par nom ou téléphone..."
+                    value={clientQuery}
+                    onChange={(e) => setClientQuery(e.target.value)}
+                    className="w-full min-h-[40px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs text-stone-900"
+                  />
+                )}
+                <select
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                  required
+                  className="w-full min-h-[48px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm font-medium text-stone-900"
+                >
+                  {db.clients
+                    .filter((c) => {
+                      const q = clientQuery.trim().toLowerCase();
+                      if (!q || c.id === clientId) return true;
+                      return (
+                        c.fullName.toLowerCase().includes(q) ||
+                        c.phone.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.phone})
+                      </option>
+                    ))}
+                </select>
+              </div>
             )}
           </div>
 
@@ -483,6 +509,11 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
                     value: advancePaid,
                     allowDecimal: db.settings.currency === '€',
                     step: db.settings.currency === 'FCFA' ? 1000 : 5,
+                    quickPresets: [
+                      { label: '0', value: 0 },
+                      { label: '50%', value: Math.round(totalPrice / 2) },
+                      { label: 'Tout payer', value: totalPrice },
+                    ],
                     onApply: (v) => setAdvancePaid(Math.min(totalPrice, v)),
                   })
                 }
@@ -504,6 +535,31 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
                   {formatMoney(balanceDue, db.settings.currency)}
                 </span>
               </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <span className="text-xs text-stone-500 self-center mr-1">Avance rapide :</span>
+              {[
+                { label: 'Aucune (0)', value: 0 },
+                { label: '50 %', value: Math.round(totalPrice / 2) },
+                { label: '100 % (Soldé)', value: totalPrice },
+              ].map((p) => {
+                const isActive = advancePaid === p.value && (totalPrice > 0 || p.value === 0);
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => setAdvancePaid(p.value)}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
             </div>
 
             <textarea
@@ -541,6 +597,7 @@ export const OrderFormSheet: React.FC<OrderFormSheetProps> = ({
         initialValue={keypadConfig.value}
         allowDecimal={keypadConfig.allowDecimal}
         step={keypadConfig.step}
+        quickPresets={keypadConfig.quickPresets}
         onConfirm={keypadConfig.onApply}
         onClose={() => setKeypadConfig((prev) => ({ ...prev, open: false }))}
       />

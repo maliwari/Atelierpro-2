@@ -16,7 +16,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 enum class LicenseStatus(val label: String) {
-    TRIAL("Essai gratuit"),
+    FREE("Gratuit"),
     ACTIVE("Actif"),
     EXPIRED("Expiré")
 }
@@ -28,28 +28,37 @@ data class LicenseEvaluation(
     val remainingDays: Long,
     val isClockTampered: Boolean,
     val lastKnownIso: String,
-    val isSynced: Int
+    val isSynced: Int,
+    val planType: String = "free",
+    val isAdvancedAllowed: Boolean = false,
+    val isCloudAllowed: Boolean = false
 )
 
 /**
  * Gestionnaire de licence hors-ligne & activation manuelle par WhatsApp.
  *
- * Format du code : {DUREE}-{SIGNATURE_6_CARACTERES}
- * - M1 : +30 jours
- * - A1 : +365 jours
- * Signature = HMAC-SHA256(ID_ATELIER + "-" + DUREE + "-" + MOIS_ANNEE_ACTUEL, SECRET_KEY)
+ * Modèle commercial :
+ * - Gratuit (0 FCFA, à vie) : 1 appareil hors-ligne, max 15 clients, max 10 commandes actives.
+ * - P1 : Pro Offline (10 000 FCFA/an, 1 appareil hors-ligne, tout illimité + max 2 transferts/an, +365 jours).
+ * - X1 : Full Cloud (25 000 FCFA/an, jusqu'à 5 appareils + Synchro Cloud + support prioritaire, +365 jours).
+ *
+ * Format du code : {FORMULE}-{SIGNATURE_6_CARACTERES}
+ * Signature = HMAC-SHA256(ID_ATELIER + "-" + FORMULE + "-" + MOIS_ANNEE_ACTUEL, SECRET_KEY)
  * tronquée aux 6 premiers caractères hexadécimaux en majuscules.
  */
 object LicenseManager {
 
     const val WHATSAPP_ADMIN_PHONE = "22365972000"
-    const val TRIAL_DAYS = 14L
+    const val FREE_MAX_CLIENTS = 15
+    const val FREE_MAX_ACTIVE_ORDERS = 10
+    const val FREE_EXPIRATION_DATE = "2099-12-31"
+    const val PRO_MAX_TRANSFERS = 2
     private const val CLOCK_ROLLBACK_TOLERANCE_MS = 60_000L // 1 minute de tolérance NTP
     private const val CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val SECRET_KEY = "AtelierPro_M@li_2026!HMAC#Key_v1"
 
     private val YEAR_MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
-    private val CODE_REGEX = Regex("^(M1|M3|A1)-([A-Z0-9]{6})$")
+    private val CODE_REGEX = Regex("^(P1|X1)-([A-Z0-9]{6})$")
 
     fun generateWorkshopCode(): String {
         val rng = SecureRandom()
@@ -84,22 +93,24 @@ object LicenseManager {
     }
 
     fun parseDurationDays(durationCode: String): Int? = when (durationCode.uppercase()) {
-        "M1" -> 30
-        "M3" -> 90
-        "A1" -> 365
+        "P1", "X1" -> 365
         else -> null
+    }
+
+    fun parsePlanType(durationCode: String): String = when (durationCode.uppercase()) {
+        "X1" -> "atelier_plus"
+        else -> "pro"
     }
 
     suspend fun ensureInitialized(dao: AtelierDao, now: Instant = Instant.now()): LicenseStateEntity {
         val existing = dao.getLicenseState()
         if (existing != null) return existing
 
-        val today = LocalDate.now(ZoneOffset.UTC)
         val initial = LicenseStateEntity(
             id = 1,
             workshopCode = generateWorkshopCode(),
-            planType = "trial",
-            expirationDate = today.plusDays(TRIAL_DAYS).toString(),
+            planType = "free",
+            expirationDate = FREE_EXPIRATION_DATE,
             lastKnownEpochMs = now.toEpochMilli(),
             lastKnownIso = now.toString(),
             isSynced = 0,
@@ -134,27 +145,36 @@ object LicenseManager {
         isClockTampered: Boolean,
         now: Instant = Instant.now()
     ): LicenseEvaluation {
+        val normalizedPlan = when (entity.planType) {
+            "pro", "atelier_plus" -> entity.planType
+            else -> "free"
+        }
+        val isFree = normalizedPlan == "free"
         val today = now.atZone(ZoneOffset.UTC).toLocalDate()
         val expDate = runCatching { LocalDate.parse(entity.expirationDate) }.getOrElse { today.minusDays(1) }
-        val remaining = ChronoUnit.DAYS.between(today, expDate)
+        val remaining = if (isFree) 0L else ChronoUnit.DAYS.between(today, expDate)
+        val isExpired = !isFree && today.isAfter(expDate)
         val status = when {
-            today.isAfter(expDate) -> LicenseStatus.EXPIRED
-            entity.planType == "trial" -> LicenseStatus.TRIAL
+            isFree -> LicenseStatus.FREE
+            isExpired -> LicenseStatus.EXPIRED
             else -> LicenseStatus.ACTIVE
         }
         return LicenseEvaluation(
             workshopCode = entity.workshopCode,
             status = status,
-            expirationDate = entity.expirationDate,
+            expirationDate = if (isFree) FREE_EXPIRATION_DATE else entity.expirationDate,
             remainingDays = remaining.coerceAtLeast(0L),
             isClockTampered = isClockTampered,
             lastKnownIso = entity.lastKnownIso,
-            isSynced = entity.isSynced
+            isSynced = entity.isSynced,
+            planType = normalizedPlan,
+            isAdvancedAllowed = !isExpired && (normalizedPlan == "pro" || normalizedPlan == "atelier_plus"),
+            isCloudAllowed = !isExpired && normalizedPlan == "atelier_plus"
         )
     }
 
     /**
-     * Vérifie hors-ligne un code {DUREE}-{SIG6}, contrôle la table codes_utilises,
+     * Vérifie hors-ligne un code {FORMULE}-{SIG6}, contrôle la table codes_utilises,
      * prolonge date_expiration et passe is_synced = 0 pour synchronisation MySQL.
      */
     suspend fun activateCode(
@@ -170,12 +190,12 @@ object LicenseManager {
 
         val normalized = rawCode.trim().uppercase()
         val match = CODE_REGEX.matchEntire(normalized)
-            ?: return Result.failure(IllegalArgumentException("Format invalide. Attendu : M1-XXXXXX, M3-XXXXXX ou A1-XXXXXX."))
+            ?: return Result.failure(IllegalArgumentException("Format invalide. Attendu : P1-XXXXXX (Pro Offline) ou X1-XXXXXX (Full Cloud)."))
 
         val durationCode = match.groupValues[1]
         val providedSig = match.groupValues[2]
         val daysToAdd = parseDurationDays(durationCode)
-            ?: return Result.failure(IllegalArgumentException("Durée non reconnue ($durationCode)."))
+            ?: return Result.failure(IllegalArgumentException("Formule non reconnue ($durationCode)."))
 
         if (dao.findUsedCode(normalized) != null) {
             return Result.failure(IllegalStateException("Ce code d'activation a déjà été utilisé sur cet atelier."))
@@ -191,8 +211,14 @@ object LicenseManager {
         }
 
         val today = now.atZone(ZoneOffset.UTC).toLocalDate()
+        val isCurrentlyPaid = entity.planType == "pro" || entity.planType == "atelier_plus"
         val currentExp = runCatching { LocalDate.parse(entity.expirationDate) }.getOrElse { today }
-        val baseDate = if (currentExp.isAfter(today)) currentExp else today
+        // Garde critique : lors du passage depuis Gratuit (2099-12-31), toujours repartir d'aujourd'hui
+        val baseDate = if (isCurrentlyPaid && entity.expirationDate != FREE_EXPIRATION_DATE && currentExp.isAfter(today)) {
+            currentExp
+        } else {
+            today
+        }
         val newExpiration = baseDate.plusDays(daysToAdd.toLong()).toString()
         val timestamp = SyncTimestamp.nowIsoUtc()
 
@@ -207,7 +233,7 @@ object LicenseManager {
         )
 
         val updated = entity.copy(
-            planType = "pro",
+            planType = parsePlanType(durationCode),
             expirationDate = newExpiration,
             lastKnownEpochMs = maxOf(entity.lastKnownEpochMs, nowMs),
             lastKnownIso = now.toString(),

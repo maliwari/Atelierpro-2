@@ -45,6 +45,8 @@ data class SyncStatusState(
     val lastError: String? = null
 )
 
+class DeviceAuthorizationException(message: String) : IllegalStateException(message)
+
 /**
  * Service de Synchronisation Automatique Offline-First (Room SQLite <-> API PHP/MySQL).
  *
@@ -192,8 +194,6 @@ class SyncManager internal constructor(
         }
     }
 
-    private class DeviceAuthorizationException(message: String) : IllegalStateException(message)
-
     // -------------------------------------------------------------------------
     // ÉTAPE 0 : VÉRIFICATION APPAREIL & STATUT LICENCE (/api/check_device)
     // -------------------------------------------------------------------------
@@ -235,10 +235,15 @@ class SyncManager internal constructor(
             // Mettre à jour la date d'expiration locale si le backoffice l'a prolongée
             val serverExpRaw = json?.get("date_expiration")?.takeIf { !it.isJsonNull }?.asString?.take(10)
             val serverPlan = json?.get("plan_abonnement")?.takeIf { !it.isJsonNull }?.asString ?: "free"
-            if (!serverExpRaw.isNullOrBlank() && serverExpRaw > licenseState.expirationDate) {
+            val isUpgradeFromFree = licenseState.planType !in listOf("pro", "atelier_plus") &&
+                serverPlan in listOf("pro", "atelier_plus")
+            if (!serverExpRaw.isNullOrBlank() && (isUpgradeFromFree || serverExpRaw > licenseState.expirationDate)) {
                 db.upsertLicenseState(
                     licenseState.copy(
-                        planType = if (serverPlan == "free") licenseState.planType else "pro",
+                        planType = when (serverPlan) {
+                            "pro", "atelier_plus" -> serverPlan
+                            else -> licenseState.planType
+                        },
                         expirationDate = serverExpRaw,
                         isSynced = 1,
                         updatedAt = SyncTimestamp.nowIsoUtc()
@@ -308,7 +313,15 @@ class SyncManager internal constructor(
 
         httpClient.newCall(request).execute().use { resp ->
             val raw = resp.body?.string() ?: ""
-            if (resp.code == 401) throw SecurityException("Session expirée (401)")
+            if (resp.code == 401) {
+                prefs.clearSession()
+                throw SecurityException("Session expirée (401)")
+            }
+            if (resp.code == 403) {
+                val msg = runCatching { JsonParser.parseString(raw).asJsonObject.get("error")?.asString }.getOrNull()
+                    ?: "Accès refusé (abonnement expiré ou appareil bloqué)."
+                throw DeviceAuthorizationException(msg)
+            }
             if (!resp.isSuccessful) throw IllegalStateException("Upload image HTTP ${resp.code}")
 
             val json = JsonParser.parseString(raw).asJsonObject
@@ -463,7 +476,10 @@ class SyncManager internal constructor(
             if (licenseState != null) {
                 add("licence", JsonObject().apply {
                     addProperty("workshop_code", licenseState.workshopCode)
-                    addProperty("plan_abonnement", if (licenseState.planType == "pro") "pro" else "free")
+                    addProperty("plan_abonnement", when (licenseState.planType) {
+                        "pro", "atelier_plus" -> licenseState.planType
+                        else -> "free"
+                    })
                     addProperty("date_expiration", licenseState.expirationDate)
                     addProperty("updated_at", licenseState.updatedAt)
                 })
@@ -496,6 +512,11 @@ class SyncManager internal constructor(
             if (resp.code == 401) {
                 prefs.clearSession()
                 throw SecurityException("Session expirée (401)")
+            }
+            if (resp.code == 403) {
+                val msg = runCatching { JsonParser.parseString(raw).asJsonObject.get("error")?.asString }.getOrNull()
+                    ?: "Accès refusé (abonnement expiré ou appareil bloqué)."
+                throw DeviceAuthorizationException(msg)
             }
             if (!resp.isSuccessful) throw IllegalStateException("Push HTTP ${resp.code}")
 
@@ -555,6 +576,11 @@ class SyncManager internal constructor(
             if (resp.code == 401) {
                 prefs.clearSession()
                 throw SecurityException("Session expirée (401)")
+            }
+            if (resp.code == 403) {
+                val msg = runCatching { JsonParser.parseString(raw).asJsonObject.get("error")?.asString }.getOrNull()
+                    ?: "Accès refusé (abonnement expiré ou appareil bloqué)."
+                throw DeviceAuthorizationException(msg)
             }
             if (!resp.isSuccessful) throw IllegalStateException("Pull HTTP ${resp.code}")
 
@@ -763,10 +789,16 @@ class SyncManager internal constructor(
                 val serverExpRaw = lic.get("date_expiration")?.takeIf { !it.isJsonNull }?.asString?.take(10)
                 val serverPlan = lic.get("plan_abonnement")?.takeIf { !it.isJsonNull }?.asString ?: "free"
                 val localLic = db.getLicenseState()
-                if (localLic != null && !serverExpRaw.isNullOrBlank() && serverExpRaw > localLic.expirationDate) {
+                val isUpgradeFromFree = localLic != null &&
+                    localLic.planType !in listOf("pro", "atelier_plus") &&
+                    serverPlan in listOf("pro", "atelier_plus")
+                if (localLic != null && !serverExpRaw.isNullOrBlank() && (isUpgradeFromFree || serverExpRaw > localLic.expirationDate)) {
                     db.upsertLicenseState(
                         localLic.copy(
-                            planType = if (serverPlan == "free") localLic.planType else "pro",
+                            planType = when (serverPlan) {
+                                "pro", "atelier_plus" -> serverPlan
+                                else -> localLic.planType
+                            },
                             expirationDate = serverExpRaw,
                             isSynced = 1,
                             updatedAt = SyncTimestamp.nowIsoUtc()
@@ -780,8 +812,8 @@ class SyncManager internal constructor(
                 db.insertUsedCode(
                     UsedActivationCodeEntity(
                         code = code,
-                        durationCode = obj.get("duration_code")?.asString ?: "M1",
-                        daysAdded = obj.get("days_added")?.asInt ?: 30,
+                        durationCode = obj.get("duration_code")?.asString ?: "P1",
+                        daysAdded = obj.get("days_added")?.asInt ?: 365,
                         usedAt = obj.get("used_at")?.asString ?: SyncTimestamp.nowIsoUtc(),
                         isSynced = 1
                     )

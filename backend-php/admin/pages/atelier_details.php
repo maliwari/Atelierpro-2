@@ -21,15 +21,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'update_quota') {
         $maxApp = max(1, min(50, (int) ($_POST['max_appareils'] ?? 2)));
         $codeAt = strtoupper(trim((string) ($_POST['code_atelier'] ?? '')));
-        $stmt = $pdo->prepare(
-            'UPDATE ateliers SET max_appareils = :max_app, code_atelier = COALESCE(NULLIF(:code, \'\'), code_atelier) WHERE id = :id'
-        );
-        $stmt->execute([
-            ':max_app' => $maxApp,
-            ':code'    => $codeAt,
-            ':id'      => $atelierId,
-        ]);
-        set_flash('success', "Quota mis à jour ({$maxApp} appareil(s) max).");
+        if ($codeAt !== '' && !preg_match('/^ATEL-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/', $codeAt)) {
+            set_flash('danger', 'Format de code atelier invalide (attendu : ATEL-XXXX).');
+        } else {
+            try {
+                $stmt = $pdo->prepare(
+                    'UPDATE ateliers SET max_appareils = :max_app, code_atelier = COALESCE(NULLIF(:code, \'\'), code_atelier) WHERE id = :id'
+                );
+                $stmt->execute([
+                    ':max_app' => $maxApp,
+                    ':code'    => $codeAt,
+                    ':id'      => $atelierId,
+                ]);
+                set_flash('success', "Quota mis à jour ({$maxApp} appareil(s) max).");
+            } catch (Throwable $e) {
+                set_flash('danger', 'Impossible de mettre à jour : ce code atelier est déjà utilisé par un autre compte.');
+            }
+        }
     } elseif ($action === 'toggle_device') {
         $deviceId = (int) ($_POST['device_id'] ?? 0);
         $nextStatus = ($_POST['next_status'] ?? 'bloque') === 'autorise' ? 'autorise' : 'bloque';
@@ -41,6 +49,118 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare('DELETE FROM appareils WHERE id = :did AND atelier_id = :aid');
         $stmt->execute([':did' => $deviceId, ':aid' => $atelierId]);
         set_flash('success', 'Appareil supprimé (emplacement libéré).');
+    } elseif ($action === 'transfer_license') {
+        $newCode = strtoupper(trim((string) ($_POST['new_code_atelier'] ?? '')));
+        if (!preg_match('/^ATEL-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/', $newCode)) {
+            set_flash('danger', 'Nouveau code atelier invalide (format attendu : ATEL-XXXX).');
+        } else {
+            try {
+                $pdo->beginTransaction();
+
+                $lockStmt = $pdo->prepare(
+                    'SELECT id, nom_atelier, telephone, code_atelier, plan_abonnement, date_expiration, transferts_utilises, max_transferts
+                     FROM ateliers WHERE id = :id LIMIT 1 FOR UPDATE'
+                );
+                $lockStmt->execute([':id' => $atelierId]);
+                $current = $lockStmt->fetch();
+
+                if ($current === false) {
+                    $pdo->rollBack();
+                    set_flash('danger', 'Atelier introuvable.');
+                } else {
+                    $plan = (string) ($current['plan_abonnement'] ?? 'free');
+                    $oldCode = strtoupper((string) ($current['code_atelier'] ?? ''));
+                    $expRaw = $current['date_expiration'] ? (string) $current['date_expiration'] : '';
+                    $expTs = $expRaw !== '' ? strtotime($expRaw . ' UTC') : false;
+                    $usedTransfers = (int) ($current['transferts_utilises'] ?? 0);
+                    $defaultMaxTransfers = $plan === 'atelier_plus' ? 5 : ($plan === 'pro' ? 2 : 0);
+                    $maxTransfers = (int) ($current['max_transferts'] ?? $defaultMaxTransfers);
+                    if ($plan !== 'free' && $maxTransfers <= 0) {
+                        $maxTransfers = $defaultMaxTransfers;
+                    }
+
+                    if (!in_array($plan, ['pro', 'atelier_plus'], true)) {
+                        $pdo->rollBack();
+                        set_flash('danger', 'Le transfert de licence est réservé aux formules Pro Offline (P1) et Full Cloud (X1).');
+                    } elseif ($expTs === false || $expTs < time()) {
+                        $pdo->rollBack();
+                        set_flash('danger', 'Impossible de transférer une licence expirée. Veuillez d\'abord renouveler l\'abonnement.');
+                    } elseif ($usedTransfers >= $maxTransfers) {
+                        $pdo->rollBack();
+                        set_flash('danger', "Quota annuel de transferts atteint ({$usedTransfers} / {$maxTransfers}).");
+                    } elseif ($newCode === $oldCode) {
+                        $pdo->rollBack();
+                        set_flash('danger', 'Le nouvel identifiant doit être différent de l\'ancien code atelier.');
+                    } else {
+                        $dupStmt = $pdo->prepare('SELECT id FROM ateliers WHERE code_atelier = :code AND id != :id LIMIT 1');
+                        $dupStmt->execute([':code' => $newCode, ':id' => $atelierId]);
+                        if ($dupStmt->fetch() !== false) {
+                            $pdo->rollBack();
+                            set_flash('danger', "Le code {$newCode} est déjà associé à un autre atelier.");
+                        } else {
+                            $formulaCode = $plan === 'atelier_plus' ? 'X1' : 'P1';
+                            $replacementCode = compute_license_code($newCode, $formulaCode);
+                            $refNote = mb_substr("TRANSFERT {$oldCode} -> {$newCode}", 0, 120);
+
+                            $upd = $pdo->prepare(
+                                'UPDATE ateliers
+                                 SET code_atelier = :new_code,
+                                     transferts_utilises = transferts_utilises + 1
+                                 WHERE id = :id'
+                            );
+                            $upd->execute([':new_code' => $newCode, ':id' => $atelierId]);
+
+                            $logStmt = $pdo->prepare(
+                                'INSERT INTO licences_codes
+                                 (atelier_id, code_genere, formule, jours_ajoutes, montant_fcfa, mode_paiement, reference_transaction, created_by_admin_id)
+                                 VALUES (:aid, :code, \'TR\', 0, 0, \'Espèces\', :ref, :admin_id)'
+                            );
+                            $logStmt->execute([
+                                ':aid'      => $atelierId,
+                                ':code'     => $replacementCode,
+                                ':ref'      => $refNote,
+                                ':admin_id' => (int) ($admin['id'] ?? 0) ?: null,
+                            ]);
+
+                            // Libère les anciens appareils afin d'éviter un blocage de quota sur le nouveau téléphone
+                            $delDev = $pdo->prepare('DELETE FROM appareils WHERE atelier_id = :aid');
+                            $delDev->execute([':aid' => $atelierId]);
+
+                            $pdo->commit();
+
+                            $expDateLabel = substr($expRaw, 0, 10);
+                            $planLabel = $plan === 'atelier_plus' ? 'Full Cloud' : 'Pro Offline';
+                            $dataHint = $plan === 'atelier_plus'
+                                ? 'Connectez-vous au Cloud sur votre nouvel appareil pour restaurer vos données.'
+                                : 'Rappel : sans Cloud, restaurez votre sauvegarde locale (.zip) pour retrouver vos anciennes données.';
+                            $waText = "Bonjour {$current['nom_atelier']}, suite à votre demande de transfert AtelierPro ({$planLabel}), "
+                                . "votre nouvel identifiant est {$newCode}. Code d'activation (échéance conservée au {$expDateLabel}) : "
+                                . "{$replacementCode}. {$dataHint}";
+
+                            $_SESSION['last_transfer_result'] = [
+                                'atelier_id'       => $atelierId,
+                                'old_code'         => $oldCode,
+                                'new_code'         => $newCode,
+                                'replacement_code' => $replacementCode,
+                                'formula'          => $formulaCode,
+                                'plan_label'       => $planLabel,
+                                'exp_date'         => $expDateLabel,
+                                'transfers_used'   => $usedTransfers + 1,
+                                'transfers_max'    => $maxTransfers,
+                                'wa_url'           => wa_url((string) ($current['telephone'] ?? ''), $waText),
+                            ];
+
+                            set_flash('success', "Licence transférée vers {$newCode} ({$usedTransfers}/{$maxTransfers} → " . ($usedTransfers + 1) . "/{$maxTransfers}).");
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                set_flash('danger', 'Erreur lors du transfert de licence. Vérifiez le code et réessayez.');
+            }
+        }
     }
 
     header('Location: atelier_details.php?id=' . $atelierId);
@@ -71,7 +191,30 @@ $histStmt = $pdo->prepare(
 $histStmt->execute([':id' => $atelierId]);
 $historique = $histStmt->fetchAll();
 
-$st = atelier_status($atelier['date_expiration']);
+$planAbonnement = (string) ($atelier['plan_abonnement'] ?? 'free');
+$planDisplay = match ($planAbonnement) {
+    'pro'          => 'Pro Offline (P1)',
+    'atelier_plus' => 'Full Cloud (X1)',
+    default        => 'Gratuit',
+};
+$isFreePlan = $planAbonnement === 'free';
+$st = $isFreePlan
+    ? ['label' => 'Gratuit', 'badge' => 'secondary', 'days_left' => 0]
+    : atelier_status($atelier['date_expiration']);
+
+$transfersUsed = (int) ($atelier['transferts_utilises'] ?? 0);
+$transfersMax = (int) ($atelier['max_transferts'] ?? ($planAbonnement === 'atelier_plus' ? 5 : ($planAbonnement === 'pro' ? 2 : 0)));
+if ($isFreePlan) {
+    $transfersMax = 0;
+}
+$expTsForTransfer = !empty($atelier['date_expiration']) ? strtotime((string) $atelier['date_expiration'] . ' UTC') : false;
+$canTransfer = !$isFreePlan && $expTsForTransfer !== false && $expTsForTransfer >= time() && $transfersUsed < $transfersMax;
+
+$transferResult = null;
+if (isset($_SESSION['last_transfer_result']) && (int) ($_SESSION['last_transfer_result']['atelier_id'] ?? 0) === $atelierId) {
+    $transferResult = $_SESSION['last_transfer_result'];
+    unset($_SESSION['last_transfer_result']);
+}
 
 render_admin_header('Fiche Atelier — ' . $atelier['nom_atelier'], 'ateliers', $admin);
 ?>
@@ -79,6 +222,29 @@ render_admin_header('Fiche Atelier — ' . $atelier['nom_atelier'], 'ateliers', 
 <div class="mb-3">
   <a href="ateliers.php" class="text-decoration-none small text-muted">← Retour à la liste des ateliers</a>
 </div>
+
+<?php if ($transferResult !== null): ?>
+  <div class="alert alert-success border d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <div class="fw-bold mb-1">
+        <i class="bi bi-arrow-repeat me-1"></i> Licence régénérée avec succès (<?= e($transferResult['old_code']) ?> → <?= e($transferResult['new_code']) ?>)
+      </div>
+      <div class="small">
+        Code d'activation de remplacement (<strong><?= e($transferResult['formula']) ?></strong>, échéance conservée au <span class="mono"><?= e($transferResult['exp_date']) ?></span>) :
+        <span class="mono fs-5 fw-bold text-dark ms-1"><?= e($transferResult['replacement_code']) ?></span>
+        <span class="text-muted ms-2">(transfert <?= (int) $transferResult['transfers_used'] ?> / <?= (int) $transferResult['transfers_max'] ?>)</span>
+      </div>
+      <?php if ($planAbonnement === 'pro'): ?>
+        <div class="small text-warning-emphasis mt-1">
+          <i class="bi bi-exclamation-triangle-fill me-1"></i> Formule Pro Offline sans Cloud : rappelez au client de restaurer son fichier de sauvegarde locale (.zip).
+        </div>
+      <?php endif; ?>
+    </div>
+    <a href="<?= e($transferResult['wa_url']) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">
+      <i class="bi bi-whatsapp me-1"></i> Envoyer sur WhatsApp
+    </a>
+  </div>
+<?php endif; ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
   <div>
@@ -106,18 +272,25 @@ render_admin_header('Fiche Atelier — ' . $atelier['nom_atelier'], 'ateliers', 
       <h2 class="h6 fw-bold mb-3">Licence &amp; Quota d'appareils</h2>
       <dl class="row small mb-3">
         <dt class="col-5 text-muted">Plan actuel</dt>
-        <dd class="col-7 fw-semibold text-uppercase"><?= e($atelier['plan_abonnement']) ?></dd>
+        <dd class="col-7 fw-semibold"><?= e($planDisplay) ?></dd>
 
         <dt class="col-5 text-muted">Date d'expiration</dt>
         <dd class="col-7 mono fw-semibold">
-          <?= $atelier['date_expiration'] ? e(substr((string) $atelier['date_expiration'], 0, 16)) : 'Expiré / Aucune' ?>
-          <?php if ($st['days_left'] > 0): ?>
-            <span class="text-muted">(<?= $st['days_left'] ?> j)</span>
+          <?php if ($isFreePlan): ?>
+            Illimitée (Gratuit)
+          <?php else: ?>
+            <?= $atelier['date_expiration'] ? e(substr((string) $atelier['date_expiration'], 0, 16)) : 'Expiré / Aucune' ?>
+            <?php if ($st['days_left'] > 0): ?>
+              <span class="text-muted">(<?= $st['days_left'] ?> j)</span>
+            <?php endif; ?>
           <?php endif; ?>
         </dd>
 
         <dt class="col-5 text-muted">Appareils liés</dt>
         <dd class="col-7 mono"><?= count($appareils) ?> / <?= (int) $atelier['max_appareils'] ?></dd>
+
+        <dt class="col-5 text-muted">Transferts annuels</dt>
+        <dd class="col-7 mono"><?= $isFreePlan ? 'Non inclus' : ($transfersUsed . ' / ' . $transfersMax) ?></dd>
       </dl>
 
       <form method="post" class="border-top pt-3 vstack gap-2">
@@ -139,6 +312,37 @@ render_admin_header('Fiche Atelier — ' . $atelier['nom_atelier'], 'ateliers', 
           <i class="bi bi-save me-1"></i> Modifier le quota d'appareils
         </button>
       </form>
+
+      <div class="border-top mt-3 pt-3">
+        <h3 class="h6 fw-bold mb-1">Régénérer / Transférer la licence</h3>
+        <p class="text-muted small mb-2">
+          En cas de perte ou changement de téléphone, transfère la licence payante vers un nouveau code <span class="mono">ATEL-XXXX</span> sans prolonger l'échéance et libère les anciens appareils.
+        </p>
+        <?php if ($canTransfer): ?>
+          <form method="post" class="vstack gap-2" onsubmit="return confirm('Transférer cette licence vers le nouveau téléphone et supprimer les anciens appareils liés ?');">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="atelier_id" value="<?= (int) $atelier['id'] ?>">
+            <input type="hidden" name="action" value="transfer_license">
+            <div>
+              <label class="form-label small fw-semibold mb-1">Nouveau code atelier (affiché sur le nouveau téléphone)</label>
+              <input type="text" name="new_code_atelier" class="form-control form-control-sm mono text-uppercase" placeholder="Ex : ATEL-9K4M" pattern="ATEL-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}" required>
+            </div>
+            <button type="submit" class="btn btn-warning btn-sm fw-semibold">
+              <i class="bi bi-arrow-repeat me-1"></i> Régénérer / Transférer (<?= $transfersUsed ?> / <?= $transfersMax ?> utilisé(s))
+            </button>
+          </form>
+        <?php else: ?>
+          <div class="small text-muted bg-light rounded p-2 border">
+            <?php if ($isFreePlan): ?>
+              Transfert non disponible sur le plan Gratuit.
+            <?php elseif ($expTsForTransfer === false || $expTsForTransfer < time()): ?>
+              Licence expirée : renouvelez d'abord l'abonnement avant transfert.
+            <?php else: ?>
+              Quota annuel de transferts atteint (<?= $transfersUsed ?> / <?= $transfersMax ?>).
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+      </div>
     </div>
   </div>
 

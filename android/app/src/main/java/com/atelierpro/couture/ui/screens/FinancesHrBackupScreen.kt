@@ -30,6 +30,7 @@ import androidx.fragment.app.FragmentActivity
 import coil.compose.AsyncImage
 import com.atelierpro.couture.data.*
 import com.atelierpro.couture.license.LicenseEvaluation
+import com.atelierpro.couture.license.LicenseManager
 import com.atelierpro.couture.license.LicenseStatus
 import com.atelierpro.couture.sync.SyncStatusState
 import com.atelierpro.couture.ui.AtelierUiState
@@ -44,6 +45,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun PinLockScreen(
@@ -233,13 +237,41 @@ fun FinancesHrBackupScreen(
     var editingEmployee by remember { mutableStateOf<EmployeeEntity?>(null) }
     var showEmployeeModal by remember { mutableStateOf(false) }
 
-    val encaisse = state.orders.sumOf { it.advancePaid }
-    val creances = state.orders.filter { it.status != OrderStatus.LIVRE.label }
+    val currentYearMonth = remember { YearMonth.now() }
+    var selectedMonth by remember { mutableStateOf<YearMonth?>(currentYearMonth) } // null = Toutes les périodes
+    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH) }
+    val periodLabel = selectedMonth?.let {
+        it.format(monthFormatter).replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase(Locale.FRENCH) else ch.toString() }
+    } ?: "Toutes les périodes"
+    val selectedMonthKey = selectedMonth?.toString()
+
+    val periodOrders = remember(state.orders, selectedMonthKey) {
+        if (selectedMonthKey == null) state.orders
+        else state.orders.filter { it.orderDate.startsWith(selectedMonthKey) }
+    }
+    val periodExpenses = remember(state.expenses, selectedMonthKey) {
+        if (selectedMonthKey == null) state.expenses
+        else state.expenses.filter { it.date.startsWith(selectedMonthKey) }
+    }
+    val activeMonthsCount = remember(state.orders, state.expenses) {
+        val months = mutableSetOf<String>()
+        state.orders.forEach { if (it.orderDate.length >= 7) months.add(it.orderDate.take(7)) }
+        state.expenses.forEach { if (it.date.length >= 7) months.add(it.date.take(7)) }
+        months.size.coerceAtLeast(1)
+    }
+    val fixedMonthsMultiplier = if (selectedMonthKey == null) activeMonthsCount else 1
+
+    val encaisse = periodOrders.sumOf { it.advancePaid }
+    val unpaidOrders = periodOrders.filter { it.totalPrice - it.advancePaid > 0L }
+    val creances = unpaidOrders.sumOf { (it.totalPrice - it.advancePaid).coerceAtLeast(0L) }
+    val deliveredUnpaid = unpaidOrders
+        .filter { it.status == OrderStatus.LIVRE.label }
         .sumOf { (it.totalPrice - it.advancePaid).coerceAtLeast(0L) }
-    val expensesTotal = state.expenses.sumOf { it.amount }
-    val salariesTotal = remember(state.employees, state.orders) {
+    val expensesTotal = periodExpenses.sumOf { it.amount }
+    val salariesTotal = remember(state.employees, periodOrders, fixedMonthsMultiplier) {
         state.employees.filter { it.active }.sumOf { emp ->
-            AtelierCalculations.calculateEmployeeEarnings(emp, state.orders)
+            if (emp.payMode == "fixe") emp.payRate * fixedMonthsMultiplier
+            else AtelierCalculations.calculateEmployeeEarnings(emp, periodOrders)
         }
     }
     val inventoryById = remember(state.inventory) { state.inventory.associateBy { it.id } }
@@ -269,23 +301,90 @@ fun FinancesHrBackupScreen(
             Tab(selected = subTab == 3, onClick = { subTab = 3 }, text = { Text("Réglages", maxLines = 1) })
         }
 
+        if (subTab == 0 || subTab == 1) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, StoneBorder)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            selectedMonth = (selectedMonth ?: currentYearMonth).minusMonths(1)
+                        }) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Mois précédent")
+                        }
+                        Text(
+                            periodLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StoneInk,
+                            maxLines = 1
+                        )
+                        IconButton(onClick = {
+                            selectedMonth = (selectedMonth ?: currentYearMonth).plusMonths(1)
+                        }) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Mois suivant")
+                        }
+                    }
+                    FilterChip(
+                        selected = selectedMonth == null,
+                        onClick = {
+                            selectedMonth = if (selectedMonth == null) currentYearMonth else null
+                        },
+                        label = { Text("Tout", maxLines = 1) }
+                    )
+                }
+            }
+        }
+
         when (subTab) {
             0 -> {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FinanceMetricCard("Chiffre encaissé", "$encaisse ${state.settings.currency}", IndigoAtelier, Modifier.weight(1f))
-                            FinanceMetricCard("Créances clients", "$creances ${state.settings.currency}", AmberAlert, Modifier.weight(1f))
+                            FinanceMetricCard(
+                                "Chiffre encaissé",
+                                "$encaisse ${state.settings.currency}",
+                                IndigoAtelier,
+                                Modifier.weight(1f),
+                                subtitle = "${periodOrders.size} cmd sur la période"
+                            )
+                            FinanceMetricCard(
+                                "Créances clients",
+                                "$creances ${state.settings.currency}",
+                                AmberAlert,
+                                Modifier.weight(1f),
+                                subtitle = when {
+                                    deliveredUnpaid > 0L -> "Dont $deliveredUnpaid livrés impayés"
+                                    unpaidOrders.isNotEmpty() -> "${unpaidOrders.size} cmd à solder (liv. incl.)"
+                                    else -> "Tout est soldé"
+                                },
+                                subtitleColor = if (deliveredUnpaid > 0L) CrimsonAlert else StoneMuted
+                            )
                         }
                     }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FinanceMetricCard("Dépenses + Salaires", "$totalCharges ${state.settings.currency}", CrimsonAlert, Modifier.weight(1f))
+                            FinanceMetricCard(
+                                "Dépenses + Salaires",
+                                "$totalCharges ${state.settings.currency}",
+                                CrimsonAlert,
+                                Modifier.weight(1f),
+                                subtitle = "$expensesTotal frais + $salariesTotal RH" +
+                                    if (selectedMonthKey == null && fixedMonthsMultiplier > 1) " ($fixedMonthsMultiplier mois)" else ""
+                            )
                             FinanceMetricCard(
                                 "Bénéfice Net Réel",
                                 "$netProfit ${state.settings.currency}",
                                 if (netProfit >= 0) EmeraldSuccess else CrimsonAlert,
-                                Modifier.weight(1f)
+                                Modifier.weight(1f),
+                                subtitle = "Encaissements − Charges"
                             )
                         }
                     }
@@ -296,7 +395,7 @@ fun FinancesHrBackupScreen(
                         item { Text("Aucun modèle enregistré pour analyser les marges.", style = MaterialTheme.typography.bodySmall, color = StoneMuted) }
                     } else {
                         items(state.models, key = { it.id }) { m ->
-                            val prof = AtelierCalculations.calculateModelProfitability(m, state.orders, inventoryById)
+                            val prof = AtelierCalculations.calculateModelProfitability(m, periodOrders, inventoryById)
 
                             Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StoneBorder)) {
                                 Row(
@@ -338,10 +437,10 @@ fun FinancesHrBackupScreen(
                             }
                         }
                     }
-                    if (state.expenses.isEmpty()) {
-                        item { Text("Aucune dépense saisie.", style = MaterialTheme.typography.bodySmall, color = StoneMuted) }
+                    if (periodExpenses.isEmpty()) {
+                        item { Text("Aucune dépense saisie pour cette période.", style = MaterialTheme.typography.bodySmall, color = StoneMuted) }
                     } else {
-                        items(state.expenses, key = { it.id }) { exp ->
+                        items(periodExpenses, key = { it.id }) { exp ->
                             Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StoneBorder)) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -475,13 +574,19 @@ private fun FinanceMetricCard(
     label: String,
     value: String,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    subtitleColor: Color = StoneMuted
 ) {
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StoneBorder)) {
         Column(Modifier.padding(14.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = StoneMuted)
             Spacer(Modifier.height(4.dp))
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = accent)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = subtitleColor, maxLines = 1)
+            }
         }
     }
 }
@@ -544,9 +649,15 @@ private fun ExpenseEditorModal(
     )
 
     if (showKeypad) {
-        NumericKeypadDialog("Montant dépense", currency, amount.toDouble(), false, if (currency == "FCFA") 1000.0 else 5.0, { showKeypad = false }) {
-            amount = it.toLong()
-        }
+        NumericKeypadDialog(
+            title = "Montant dépense",
+            unit = currency,
+            initialValue = amount.toDouble(),
+            allowDecimal = false,
+            step = if (currency == "FCFA") 1000.0 else 5.0,
+            onDismiss = { showKeypad = false },
+            onConfirm = { amount = it.toLong() }
+        )
     }
 }
 
@@ -614,9 +725,15 @@ private fun EmployeeEditorModal(
 
     if (showKeypad) {
         val unitLabel = if (payMode == "commission") "%" else currency
-        NumericKeypadDialog("Rémunération", unitLabel, payRate.toDouble(), false, if (payMode == "commission") 5.0 else 1000.0, { showKeypad = false }) {
-            payRate = it.toLong()
-        }
+        NumericKeypadDialog(
+            title = "Rémunération",
+            unit = unitLabel,
+            initialValue = payRate.toDouble(),
+            allowDecimal = false,
+            step = if (payMode == "commission") 5.0 else 1000.0,
+            onDismiss = { showKeypad = false },
+            onConfirm = { payRate = it.toLong() }
+        )
     }
 }
 
@@ -747,7 +864,7 @@ private fun SettingsAndBackupTab(
         item {
             val licColor = when (licenseEvaluation.status) {
                 LicenseStatus.ACTIVE -> EmeraldSuccess
-                LicenseStatus.TRIAL -> AmberAlert
+                LicenseStatus.FREE -> IndigoAtelier
                 LicenseStatus.EXPIRED -> CrimsonAlert
             }
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StoneBorder)) {
@@ -766,7 +883,11 @@ private fun SettingsAndBackupTab(
                                 color = licColor
                             )
                             Text(
-                                "Expiration : ${licenseEvaluation.expirationDate} (${licenseEvaluation.remainingDays} j restants)",
+                                if (licenseEvaluation.status == LicenseStatus.FREE) {
+                                    "Version gratuite à vie (max ${LicenseManager.FREE_MAX_CLIENTS} clients, ${LicenseManager.FREE_MAX_ACTIVE_ORDERS} commandes actives)"
+                                } else {
+                                    "Expiration : ${licenseEvaluation.expirationDate} (${licenseEvaluation.remainingDays} j restants)"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StoneMuted
                             )

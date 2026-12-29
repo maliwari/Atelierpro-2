@@ -25,6 +25,7 @@ final class UploadController
     public function uploadImage(): never
     {
         $atelier   = AuthMiddleware::requireAtelier();
+        AuthMiddleware::requireCloudAccess($atelier);
         $atelierId = (int) $atelier['id'];
         RateLimiter::enforceApi(Database::getConnection(), 'api_upload', 'atelier:' . $atelierId, 120, 60);
 
@@ -53,6 +54,19 @@ final class UploadController
         if (!isset(self::ALLOWED_MIMES[$mime])) {
             Response::error('Format non supporté. Formats autorisés : WebP, JPEG, PNG.', 422);
         }
+
+        // Vérification structurelle & anti-bombe de décompression
+        $imageInfo = @getimagesize($tmpPath);
+        if ($imageInfo === false || ($imageInfo[0] ?? 0) <= 0 || ($imageInfo[1] ?? 0) <= 0) {
+            Response::error('Fichier image corrompu ou invalide.', 422);
+        }
+        if ($imageInfo[0] > 4096 || $imageInfo[1] > 4096) {
+            Response::error('Dimensions d’image excessives (maximum 4096×4096 px).', 422);
+        }
+        if (($imageInfo['mime'] ?? '') !== $mime) {
+            Response::error('Incohérence de format détectée dans le fichier image.', 422);
+        }
+
         $ext = self::ALLOWED_MIMES[$mime];
 
         // Sous-dossier isolé par atelier_id dans le répertoire public web

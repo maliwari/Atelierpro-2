@@ -30,19 +30,43 @@ class LicenseManagerTest {
         val fakeDao = InMemoryLicenseDao()
         val now = Instant.parse("2026-11-16T08:00:00Z")
         val initial = LicenseManager.ensureInitialized(fakeDao, now)
-        val sig = LicenseManager.computeSignature(initial.workshopCode, "M1", "2026-11")
-        val activationCode = "M1-$sig"
+        assertEquals("free", initial.planType)
+        assertEquals(LicenseManager.FREE_EXPIRATION_DATE, initial.expirationDate)
 
+        val freeEval = LicenseManager.evaluateEntity(initial, isClockTampered = false, now = now)
+        assertEquals(LicenseStatus.FREE, freeEval.status)
+        assertFalse(freeEval.isAdvancedAllowed)
+        assertFalse(freeEval.isCloudAllowed)
+
+        // Ancien code S1 refusé
+        val s1Sig = LicenseManager.computeSignature(initial.workshopCode, "S1", "2026-11")
+        assertTrue(LicenseManager.activateCode(fakeDao, "S1-$s1Sig", now).isFailure)
+
+        // Passage de Gratuit -> Pro Offline (P1) : repart d'aujourd'hui (pas de 2099-12-31)
+        val sig = LicenseManager.computeSignature(initial.workshopCode, "P1", "2026-11")
+        val activationCode = "P1-$sig"
         val res1 = LicenseManager.activateCode(fakeDao, activationCode, now)
         assertTrue(res1.isSuccess)
         val eval = res1.getOrThrow()
         assertEquals(LicenseStatus.ACTIVE, eval.status)
+        assertEquals("pro", eval.planType)
+        assertTrue(eval.isAdvancedAllowed)
+        assertFalse(eval.isCloudAllowed)
         assertEquals(0, eval.isSynced)
-        assertEquals("2026-12-30", eval.expirationDate) // 14j essai + 30j M1
+        assertEquals("2027-11-16", eval.expirationDate)
 
         // Rejeu du même code interdit
         val replay = LicenseManager.activateCode(fakeDao, activationCode, now)
         assertTrue(replay.isFailure)
+
+        // Renouvellement / upgrade vers Full Cloud (X1) prolonge depuis 2027-11-16
+        val x1Sig = LicenseManager.computeSignature(initial.workshopCode, "X1", "2026-11")
+        val res2 = LicenseManager.activateCode(fakeDao, "X1-$x1Sig", now)
+        assertTrue(res2.isSuccess)
+        val eval2 = res2.getOrThrow()
+        assertEquals("atelier_plus", eval2.planType)
+        assertTrue(eval2.isCloudAllowed)
+        assertEquals("2028-11-15", eval2.expirationDate) // 2028 est bissextile (365j après 2027-11-16)
     }
 
     @Test

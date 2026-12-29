@@ -37,6 +37,7 @@ import coil.compose.AsyncImage
 import com.atelierpro.couture.ui.theme.*
 import com.atelierpro.couture.util.ImageCompressor
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun NumericKeypadDialog(
@@ -45,6 +46,7 @@ fun NumericKeypadDialog(
     initialValue: Double,
     allowDecimal: Boolean = true,
     step: Double = 1.0,
+    quickPresets: List<Pair<String, Double>> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
@@ -79,7 +81,7 @@ fun NumericKeypadDialog(
                         onClick = {
                             val cur = raw.toDoubleOrNull() ?: 0.0
                             val next = (cur - step).coerceAtLeast(0.0)
-                            raw = if (!allowDecimal || next % 1.0 == 0.0) next.toLong().toString() else String.format("%.1f", next).replace(',', '.')
+                            raw = if (!allowDecimal || next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.1f", next)
                         },
                         modifier = Modifier.size(46.dp)
                     ) { Icon(Icons.Default.Remove, contentDescription = "Diminuer") }
@@ -95,10 +97,34 @@ fun NumericKeypadDialog(
                         onClick = {
                             val cur = raw.toDoubleOrNull() ?: 0.0
                             val next = cur + step
-                            raw = if (!allowDecimal || next % 1.0 == 0.0) next.toLong().toString() else String.format("%.1f", next).replace(',', '.')
+                            raw = if (!allowDecimal || next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.1f", next)
                         },
                         modifier = Modifier.size(46.dp)
                     ) { Icon(Icons.Default.Add, contentDescription = "Augmenter") }
+                }
+
+                // Optional 1-tap presets (e.g. 0, 50%, Soldé)
+                if (quickPresets.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickPresets.forEach { (presetLabel, presetValue) ->
+                            val cleanVal = if (!allowDecimal || presetValue % 1.0 == 0.0) {
+                                presetValue.toLong().toString()
+                            } else {
+                                String.format(Locale.US, "%.1f", presetValue)
+                            }
+                            FilledTonalButton(
+                                onClick = { raw = cleanVal },
+                                modifier = Modifier.weight(1f).height(40.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(presetLabel, maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
 
                 // 3x4 keypad

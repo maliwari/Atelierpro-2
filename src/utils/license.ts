@@ -1,7 +1,10 @@
 import { AtelierLicenseState, LicenseStatusLabel, UsedActivationCode } from '../types';
 
 export const WHATSAPP_ADMIN_PHONE = '22365972000';
-export const TRIAL_DAYS = 14;
+export const FREE_MAX_CLIENTS = 15;
+export const FREE_MAX_ACTIVE_ORDERS = 10;
+export const FREE_EXPIRATION_DATE = '2099-12-31';
+export const PRO_MAX_TRANSFERS = 2;
 const LICENSE_SECRET = 'AtelierPro_M@li_2026!HMAC#Key_v1';
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CLOCK_TOLERANCE_MS = 60_000;
@@ -21,11 +24,10 @@ export function generateWorkshopCode(): string {
 }
 
 export function createInitialLicenseState(now: Date = new Date()): AtelierLicenseState {
-  const exp = new Date(now.getTime() + TRIAL_DAYS * 86_400_000);
   return {
     workshopCode: generateWorkshopCode(),
-    planType: 'trial',
-    expirationDate: exp.toISOString().split('T')[0],
+    planType: 'free',
+    expirationDate: FREE_EXPIRATION_DATE,
     lastKnownEpochMs: now.getTime(),
     lastKnownIso: now.toISOString(),
     isSynced: 0,
@@ -68,12 +70,15 @@ export async function computeLicenseSignature(
 
 export interface EvaluatedLicense {
   workshopCode: string;
+  planType: 'free' | 'pro' | 'atelier_plus';
   status: LicenseStatusLabel;
   expirationDate: string;
   remainingDays: number;
   isClockTampered: boolean;
   lastKnownIso: string;
   isSynced: 0 | 1;
+  isAdvancedAllowed: boolean;
+  isCloudAllowed: boolean;
 }
 
 export function checkAndAdvanceClock(
@@ -102,28 +107,38 @@ export function evaluateLicense(
   isClockTampered: boolean,
   now: Date = new Date()
 ): EvaluatedLicense {
+  const normalizedPlan: 'free' | 'pro' | 'atelier_plus' =
+    license.planType === 'pro' || license.planType === 'atelier_plus'
+      ? license.planType
+      : 'free';
+  const isFree = normalizedPlan === 'free';
   const todayIso = now.toISOString().split('T')[0];
   const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
   const expMs = Date.parse(`${license.expirationDate}T00:00:00Z`);
-  const diffDays = Number.isFinite(expMs) ? Math.floor((expMs - todayMs) / 86_400_000) : -1;
+  const diffDays =
+    !isFree && Number.isFinite(expMs) ? Math.floor((expMs - todayMs) / 86_400_000) : 0;
+  const isExpired = !isFree && todayIso > license.expirationDate;
 
   let status: LicenseStatusLabel;
-  if (todayIso > license.expirationDate) {
+  if (isFree) {
+    status = 'Gratuit';
+  } else if (isExpired) {
     status = 'Expiré';
-  } else if (license.planType === 'trial') {
-    status = 'Essai gratuit';
   } else {
     status = 'Actif';
   }
 
   return {
     workshopCode: license.workshopCode,
+    planType: normalizedPlan,
     status,
-    expirationDate: license.expirationDate,
+    expirationDate: isFree ? FREE_EXPIRATION_DATE : license.expirationDate,
     remainingDays: Math.max(0, diffDays),
     isClockTampered,
     lastKnownIso: license.lastKnownIso,
     isSynced: license.isSynced,
+    isAdvancedAllowed: !isExpired && (normalizedPlan === 'pro' || normalizedPlan === 'atelier_plus'),
+    isCloudAllowed: !isExpired && normalizedPlan === 'atelier_plus',
   };
 }
 
@@ -140,17 +155,18 @@ export async function activateLicenseCode(
   }
 
   const normalized = rawCode.trim().toUpperCase();
-  const match = /^(M1|M3|A1)-([A-Z0-9]{6})$/.exec(normalized);
+  const match = /^(P1|X1)-([A-Z0-9]{6})$/.exec(normalized);
   if (!match) {
     return {
       ok: false,
-      error: 'Format invalide. Attendu : M1-XXXXXX (30j), M3-XXXXXX (90j) ou A1-XXXXXX (365j).',
+      error: 'Format invalide. Attendu : P1-XXXXXX (Pro Offline) ou X1-XXXXXX (Full Cloud).',
     };
   }
 
-  const durationCode = match[1] as 'M1' | 'M3' | 'A1';
+  const durationCode = match[1] as 'P1' | 'X1';
   const providedSig = match[2];
-  const daysAdded = durationCode === 'A1' ? 365 : durationCode === 'M3' ? 90 : 30;
+  const daysAdded = 365;
+  const planType: 'pro' | 'atelier_plus' = durationCode === 'X1' ? 'atelier_plus' : 'pro';
 
   if (license.usedCodes.some((c) => c.code === normalized)) {
     return { ok: false, error: "Ce code d'activation a déjà été utilisé." };
@@ -166,7 +182,14 @@ export async function activateLicenseCode(
   }
 
   const todayIso = now.toISOString().split('T')[0];
-  const baseIso = license.expirationDate > todayIso ? license.expirationDate : todayIso;
+  const isCurrentlyPaid = license.planType === 'pro' || license.planType === 'atelier_plus';
+  // Garde critique : lors du passage depuis Gratuit (2099-12-31), toujours repartir d'aujourd'hui
+  const baseIso =
+    isCurrentlyPaid &&
+    license.expirationDate !== FREE_EXPIRATION_DATE &&
+    license.expirationDate > todayIso
+      ? license.expirationDate
+      : todayIso;
   const baseDate = new Date(`${baseIso}T00:00:00Z`);
   baseDate.setUTCDate(baseDate.getUTCDate() + daysAdded);
   const newExpIso = baseDate.toISOString().split('T')[0];
@@ -183,7 +206,7 @@ export async function activateLicenseCode(
     ok: true,
     nextLicense: {
       ...license,
-      planType: 'pro',
+      planType,
       expirationDate: newExpIso,
       lastKnownEpochMs: Math.max(license.lastKnownEpochMs, now.getTime()),
       lastKnownIso: now.toISOString(),

@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileCheck2,
   Lock,
@@ -94,21 +96,78 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     setSettingsDraft(db.settings);
   }, [db.settings]);
 
-  // Financial Metrics
+  // Period filter: 'YYYY-MM' or 'ALL'
+  const currentMonthKey = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
+
+  const shiftMonth = (delta: number) => {
+    const base = selectedMonth === 'ALL' ? currentMonthKey : selectedMonth;
+    const [y, m] = base.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setSelectedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
+  const periodLabel = useMemo(() => {
+    if (selectedMonth === 'ALL') return 'Toutes les périodes';
+    const [y, m] = selectedMonth.split('-').map(Number);
+    const label = new Date(y, m - 1, 1).toLocaleDateString('fr-FR', {
+      month: 'long',
+      year: 'numeric',
+    });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }, [selectedMonth]);
+
+  // Distinct active months in dataset for accurate multi-month fixed payroll in 'ALL' mode
+  const activeMonthsCount = useMemo(() => {
+    const months = new Set<string>();
+    db.orders.forEach((o) => {
+      if (o.orderDate && o.orderDate.length >= 7) months.add(o.orderDate.slice(0, 7));
+    });
+    db.expenses.forEach((e) => {
+      if (e.date && e.date.length >= 7) months.add(e.date.slice(0, 7));
+    });
+    return Math.max(1, months.size);
+  }, [db.orders, db.expenses]);
+
+  const periodExpenses = useMemo(
+    () =>
+      selectedMonth === 'ALL'
+        ? db.expenses
+        : db.expenses.filter((e) => e.date.startsWith(selectedMonth)),
+    [db.expenses, selectedMonth]
+  );
+
+  // Financial Metrics (scoped to selectedMonth or ALL)
   const metrics = useMemo(() => {
-    const encaisse = db.orders.reduce((sum, o) => sum + o.advancePaid, 0);
-    const creances = db.orders
-      .filter((o) => o.status !== 'Livré')
+    const periodOrders =
+      selectedMonth === 'ALL'
+        ? db.orders
+        : db.orders.filter((o) => o.orderDate.startsWith(selectedMonth));
+
+    const encaisse = periodOrders.reduce((sum, o) => sum + o.advancePaid, 0);
+
+    // Include ALL unpaid balances (even delivered orders bought on credit)
+    const unpaidOrders = periodOrders.filter((o) => o.totalPrice - o.advancePaid > 0);
+    const creances = unpaidOrders.reduce(
+      (sum, o) => sum + Math.max(0, o.totalPrice - o.advancePaid),
+      0
+    );
+    const deliveredUnpaid = unpaidOrders
+      .filter((o) => o.status === 'Livré')
       .reduce((sum, o) => sum + Math.max(0, o.totalPrice - o.advancePaid), 0);
 
-    const expensesTotal = db.expenses.reduce((sum, e) => sum + e.amount, 0);
+    const expensesTotal = periodExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const fixedMonthsMultiplier = selectedMonth === 'ALL' ? activeMonthsCount : 1;
 
-    // Estimated active payroll (fixed monthly + earned piece/commission)
+    // Active payroll: fixed monthly scaled by period months + piece/commission on period orders
     const payrollTotal = db.employees
       .filter((e) => e.active)
       .reduce((sum, emp) => {
-        if (emp.payMode === 'fixe') return sum + emp.payRate;
-        const done = db.orders.filter(
+        if (emp.payMode === 'fixe') return sum + emp.payRate * fixedMonthsMultiplier;
+        const done = periodOrders.filter(
           (o) =>
             o.assignedEmployeeId === emp.id &&
             (o.status === 'Prêt' || o.status === 'Livré')
@@ -123,9 +182,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     const totalCharges = expensesTotal + payrollTotal;
     const netProfit = encaisse - totalCharges;
 
-    // Profitability by Model
+    // Profitability by Model (within selected period)
     const modelProfitability = db.models.map((model) => {
-      const modelOrders = db.orders.filter((o) => o.modelId === model.id);
+      const modelOrders = periodOrders.filter((o) => o.modelId === model.id);
       const avgSalePrice =
         modelOrders.length > 0
           ? Math.round(
@@ -149,15 +208,27 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     });
 
     return {
+      ordersCount: periodOrders.length,
       encaisse,
       creances,
+      unpaidCount: unpaidOrders.length,
+      deliveredUnpaid,
       expensesTotal,
       payrollTotal,
+      fixedMonthsMultiplier,
       totalCharges,
       netProfit,
       modelProfitability,
     };
-  }, [db.orders, db.expenses, db.employees, db.models, db.inventory]);
+  }, [
+    db.orders,
+    periodExpenses,
+    db.employees,
+    db.models,
+    db.inventory,
+    selectedMonth,
+    activeMonthsCount,
+  ]);
 
   if (db.settings.pinEnabled && !isUnlocked && subTab !== 'abonnement') {
     return <PinLockGate correctPin={db.settings.pinCode} onUnlock={onUnlock} />;
@@ -265,6 +336,56 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         ))}
       </div>
 
+      {(subTab === 'dashboard' || subTab === 'depenses') && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-3 py-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-stone-700 hover:bg-stone-100"
+              aria-label="Mois précédent"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[148px] text-center text-sm font-semibold text-stone-900">
+              {periodLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-stone-700 hover:bg-stone-100"
+              aria-label="Mois suivant"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {selectedMonth !== currentMonthKey && (
+              <button
+                type="button"
+                onClick={() => setSelectedMonth(currentMonthKey)}
+                className="min-h-[36px] px-3 rounded-xl bg-stone-100 text-xs font-semibold text-stone-800 hover:bg-stone-200 whitespace-nowrap"
+              >
+                Ce mois
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedMonth((prev) => (prev === 'ALL' ? currentMonthKey : 'ALL'))
+              }
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                selectedMonth === 'ALL'
+                  ? 'bg-[#1E3A5F] text-white'
+                  : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              Tout l’historique
+            </button>
+          </div>
+        </div>
+      )}
+
       {subTab === 'dashboard' && (
         <div className="space-y-6">
           {/* 4 KPI Cards */}
@@ -274,7 +395,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               <p className="font-mono-num text-2xl font-bold text-emerald-700 mt-1.5">
                 {formatMoney(metrics.encaisse, db.settings.currency)}
               </p>
-              <p className="text-xs text-stone-500 mt-1">Avances + soldes réglés</p>
+              <p className="text-xs text-stone-500 mt-1">
+                Avances + soldes ({metrics.ordersCount} cmd)
+              </p>
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-white p-4">
@@ -282,7 +405,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               <p className="font-mono-num text-2xl font-bold text-amber-700 mt-1.5">
                 {formatMoney(metrics.creances, db.settings.currency)}
               </p>
-              <p className="text-xs text-stone-500 mt-1">Restes à payer en cours</p>
+              <p
+                className={`text-xs mt-1 ${
+                  metrics.deliveredUnpaid > 0 ? 'text-red-700 font-medium' : 'text-stone-500'
+                }`}
+              >
+                {metrics.deliveredUnpaid > 0
+                  ? `Dont ${formatMoney(metrics.deliveredUnpaid, db.settings.currency)} livrés impayés`
+                  : metrics.unpaidCount > 0
+                  ? `${metrics.unpaidCount} cmd non soldée(s) (liv. incl.)`
+                  : 'Tout est soldé'}
+              </p>
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-white p-4">
@@ -293,6 +426,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               <p className="text-xs text-stone-500 mt-1 font-mono-num">
                 {formatMoney(metrics.expensesTotal, db.settings.currency)} frais +{' '}
                 {formatMoney(metrics.payrollTotal, db.settings.currency)} RH
+                {selectedMonth === 'ALL' && metrics.fixedMonthsMultiplier > 1
+                  ? ` (${metrics.fixedMonthsMultiplier} mois)`
+                  : ''}
               </p>
             </div>
 
@@ -359,12 +495,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
       {subTab === 'depenses' && (
         <section className="rounded-2xl border border-stone-200 bg-white divide-y divide-stone-100">
-          {db.expenses.length === 0 ? (
+          {periodExpenses.length === 0 ? (
             <div className="p-8 text-center text-sm text-stone-500">
-              Aucune dépense enregistrée.
+              Aucune dépense enregistrée pour cette période.
             </div>
           ) : (
-            db.expenses.map((exp) => (
+            periodExpenses.map((exp) => (
               <div
                 key={exp.id}
                 className="p-4 flex items-center justify-between gap-3"
@@ -447,6 +583,37 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 }
                 className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Nom du gérant
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.ownerName ?? ''}
+                  onChange={(e) =>
+                    setSettingsDraft({ ...settingsDraft, ownerName: e.target.value })
+                  }
+                  placeholder="Ex : Amadou Koné"
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Email (optionnel)
+                </label>
+                <input
+                  type="email"
+                  value={settingsDraft.workshopEmail ?? ''}
+                  onChange={(e) =>
+                    setSettingsDraft({ ...settingsDraft, workshopEmail: e.target.value })
+                  }
+                  placeholder="atelier@exemple.com"
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -136,14 +136,20 @@ fun SubscriptionScreen(
 
     val statusColor = when (license.status) {
         LicenseStatus.ACTIVE -> EmeraldSuccess
-        LicenseStatus.TRIAL -> AmberAlert
+        LicenseStatus.FREE -> IndigoAtelier
         LicenseStatus.EXPIRED -> CrimsonAlert
     }
 
     val statusIcon = when (license.status) {
         LicenseStatus.ACTIVE -> Icons.Default.Verified
-        LicenseStatus.TRIAL -> Icons.Default.HourglassBottom
+        LicenseStatus.FREE -> Icons.Default.WorkspacePremium
         LicenseStatus.EXPIRED -> Icons.Default.Lock
+    }
+
+    val planLabel = when (license.planType) {
+        "atelier_plus" -> "Full Cloud (X1)"
+        "pro" -> "Pro Offline (P1)"
+        else -> "Gratuit"
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = CreamCanvas) {
@@ -167,7 +173,7 @@ fun SubscriptionScreen(
                         )
                         Text(
                             text = if (isBlocking) {
-                                "Votre période d'accès est expirée. Activez AtelierPro pour débloquer l'atelier."
+                                "Votre abonnement payant est expiré. Renouvelez votre code pour débloquer l'atelier."
                             } else {
                                 "Activation hors-ligne sécurisée par WhatsApp"
                             },
@@ -234,7 +240,7 @@ fun SubscriptionScreen(
                                 Column {
                                     Text("Statut actuel", style = MaterialTheme.typography.labelSmall, color = StoneMuted)
                                     Text(
-                                        text = license.status.label,
+                                        text = planLabel,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = statusColor
@@ -244,17 +250,17 @@ fun SubscriptionScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Date d'expiration", style = MaterialTheme.typography.labelSmall, color = StoneMuted)
                                 Text(
-                                    text = license.expirationDate,
+                                    text = if (license.status == LicenseStatus.FREE) "Illimitée" else license.expirationDate,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
                                     color = StoneInk
                                 )
                                 Text(
-                                    text = if (license.status == LicenseStatus.EXPIRED) {
-                                        "Expiré"
-                                    } else {
-                                        "${license.remainingDays} jour(s) restant(s)"
+                                    text = when (license.status) {
+                                        LicenseStatus.FREE -> "Version gratuite à vie"
+                                        LicenseStatus.EXPIRED -> "Expiré"
+                                        LicenseStatus.ACTIVE -> "${license.remainingDays} jour(s) restant(s)"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = statusColor
@@ -275,7 +281,10 @@ fun SubscriptionScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("1. Commander un code d'activation", fontWeight = FontWeight.Bold, color = StoneInk)
                         Text(
-                            "Envoyez votre identifiant ${license.workshopCode} sur WhatsApp pour recevoir votre code mensuel (M1 - 30 jours) ou annuel (A1 - 365 jours).",
+                            "Gratuit (0 FCFA) : 1 appareil hors-ligne, max 15 clients et 10 commandes actives.\n" +
+                                "• Pro Offline P1 (10 000 FCFA / an) : 1 appareil hors-ligne, tout illimité + 2 transferts/an en cas de perte de téléphone.\n" +
+                                "• Full Cloud X1 (25 000 FCFA / an) : jusqu'à 5 appareils, synchro Cloud automatique et support prioritaire.\n" +
+                                "Envoyez votre ID ${license.workshopCode} sur WhatsApp pour commander votre code.",
                             style = MaterialTheme.typography.bodySmall,
                             color = StoneMuted
                         )
@@ -318,7 +327,7 @@ fun SubscriptionScreen(
                                 feedbackSuccess = null
                             },
                             label = { Text("Entrer un code d'activation") },
-                            placeholder = { Text("Ex : M1-8F3A1B ou A1-4C9E2D") },
+                            placeholder = { Text("Ex : P1-4C9E2D ou X1-9A2B7C") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

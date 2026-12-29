@@ -1,9 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#1E3A5F"/>
-  <rect x="36" y="36" width="440" height="440" rx="84" stroke="#E7E5E4" stroke-opacity="0.22" stroke-width="4"/>
-  <!-- Tailor Dress Form / Needle Motif -->
-  <path d="M256 96C236 96 220 112 220 132V156C190 166 168 190 168 220C168 242 180 264 196 284C204 294 206 310 198 334L172 406H340L314 334C306 310 308 294 316 284C332 264 344 242 344 220C344 190 322 166 292 156V132C292 112 276 96 256 96Z" stroke="#FAF9F6" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M196 284H316" stroke="#D97706" stroke-width="14" stroke-linecap="round"/>
-  <path d="M256 156V406" stroke="#FAF9F6" stroke-opacity="0.45" stroke-width="8" stroke-dasharray="14 14" stroke-linecap="round"/>
-  <circle cx="256" cy="126" r="10" fill="#D97706"/>
+  <rect width="512" height="512" rx="112" fill="#1B385A"/>
+  <!-- Top thread spool -->
+  <rect x="314" y="128" width="28" height="32" rx="3" fill="#D97706"/>
+  <rect x="307" y="124" width="42" height="6" rx="3" fill="#F59E0B"/>
+  <rect x="307" y="158" width="42" height="6" rx="3" fill="#F59E0B"/>
+  <rect x="325" y="114" width="6" height="10" rx="2" fill="#F59E0B"/>
+  <!-- Presser top pin -->
+  <rect x="148" y="140" width="16" height="7" rx="3" fill="#D97706"/>
+  <rect x="153" y="146" width="6" height="12" rx="2" fill="#F59E0B"/>
+  <!-- Handwheel -->
+  <rect x="394" y="160" width="16" height="104" rx="8" fill="#FAF9F6"/>
+  <path d="M388 184C378 190 374 202 374 212C374 222 378 234 388 240Z" fill="#FAF9F6"/>
+  <!-- Side stitch selector -->
+  <rect x="378" y="276" width="10" height="30" rx="4" fill="#FAF9F6"/>
+  <!-- Sewing machine head & arm -->
+  <path d="M148 162H172C184 162 192 178 206 184C226 192 276 172 324 168C354 166 372 184 372 214V316H282C296 276 298 242 278 230C260 220 222 224 204 232C194 236 188 252 182 268H148C136 268 128 260 128 248V182C128 170 136 162 148 162Z" fill="#FAF9F6"/>
+  <!-- Left head vertical seam -->
+  <rect x="154" y="162" width="6" height="106" fill="#1B385A"/>
+  <!-- Inner dial ring & center dot -->
+  <circle cx="328" cy="218" r="28" fill="#1B385A"/>
+  <circle cx="328" cy="218" r="21" fill="#FAF9F6"/>
+  <circle cx="328" cy="218" r="8" fill="#D97706"/>
+  <!-- Needle bar & needle -->
+  <rect x="151" y="274" width="12" height="18" rx="2" fill="#D97706"/>
+  <rect x="163" y="280" width="9" height="8" rx="2" fill="#F59E0B"/>
+  <path d="M154 292H160L157 316Z" fill="#D97706"/>
+  <!-- Flatbed base -->
+  <path d="M104 344C104 331.85 113.85 322 126 322H386C398.15 322 408 331.85 408 344V372H104V344Z" fill="#FAF9F6"/>
+  <!-- Golden dashed stitch line -->
+  <path d="M108 348H404" stroke="#D97706" stroke-width="6" stroke-linecap="round" stroke-dasharray="14 14"/>
 </svg>

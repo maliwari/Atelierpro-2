@@ -7,7 +7,6 @@ import {
   Lock,
   Package,
   Plus,
-  Scissors,
   ShieldCheck,
   Users,
   Wallet,
@@ -113,7 +112,12 @@ export default function App() {
   if (!db) {
     return (
       <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center">
-        <Scissors className="h-8 w-8 text-[#1E3A5F] mb-3" />
+        <img
+          src="/src/assets/images/atelierpro_logo_1798564690055.jpg"
+          alt="AtelierPro"
+          referrerPolicy="no-referrer"
+          className="h-16 w-16 rounded-2xl object-cover shadow-md mb-3"
+        />
         <p className="font-display text-lg font-semibold text-stone-900">AtelierPro</p>
         <p className="text-xs text-stone-500 mt-1">Chargement de la base locale hors-ligne…</p>
       </div>
@@ -514,9 +518,12 @@ export default function App() {
                 className="h-9 w-9 rounded-xl object-cover border border-stone-200 shrink-0"
               />
             ) : (
-              <div className="h-9 w-9 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center shrink-0">
-                <Scissors className="h-5 w-5" />
-              </div>
+              <img
+                src="/src/assets/images/atelierpro_logo_1798564690055.jpg"
+                alt="AtelierPro"
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 rounded-xl object-cover shrink-0 shadow-xs"
+              />
             )}
             <div className="min-w-0 flex-1">
               <span className="font-display text-base font-bold text-stone-900 block leading-tight truncate">
@@ -583,7 +590,12 @@ export default function App() {
               className="h-7 w-7 rounded-lg object-cover border border-stone-200 shrink-0"
             />
           ) : (
-            <Scissors className="h-4 w-4 text-[#1E3A5F] shrink-0" />
+            <img
+              src="/src/assets/images/atelierpro_logo_1798564690055.jpg"
+              alt="AtelierPro"
+              referrerPolicy="no-referrer"
+              className="h-7 w-7 rounded-lg object-cover shrink-0"
+            />
           )}
           <span className="truncate max-w-[170px] sm:max-w-xs">{db.settings.workshopName}</span>
         </button>
